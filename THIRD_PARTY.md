@@ -13,3 +13,6 @@ The unmodified upstream npm distribution @imagemagick/magick-wasm 0.0.47 (Apache
  
 ## PDF.js 4.10.38
 Unmodified Apache-2.0 library. [Source](https://github.com/mozilla/pdf.js/tree/v4.10.38), [license](vendor/pdfjs/LICENSE), CMap and standard font licenses in vendor/pdfjs/cmaps and vendor/pdfjs/standard_fonts. The original CMap/font bytes are concatenated in resources.bin, with resources-index.js giving offset and size; byte slices reproduce the unchanged originals.
+
+## pdf-lib 1.17.1
+Unmodified ESM distribution of pdf-lib, MIT. [Source](https://github.com/Hopding/pdf-lib/tree/v1.17.1); [license](vendor/pdf-lib/LICENSE.md). The reference sRGB ICC is generated with LittleCMS via Pillow ImageCms (standard sRGB primaries and transfer).

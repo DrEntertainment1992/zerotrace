@@ -1,6 +1,6 @@
 // Preservation-first native codec pipeline. No Canvas conversion of raster
 // input; the compressed bytes go straight to ImageMagick's local decoder.
-import {initializeImageMagick,ImageMagick,Magick,MagickReadSettings,MagickFormat,MagickColors,Gravity,AlphaAction,Density,DensityUnit,ColorSpace,ResourceLimits} from './vendor/magick/index.js';
+import {initializeImageMagick,ImageMagick,Magick,MagickReadSettings,MagickFormat,MagickColors,Gravity,AlphaAction,Density,DensityUnit,ColorSpace,ColorType,ResourceLimits} from './vendor/magick/index.js';
 import {planSize,limits,MiB,MAX_RESULTS,imageInfo,icoFromPng} from './formats.js';
 const MAP={JPEG:'JPEG',PNG:'PNG',WebP:'WEBP',TIFF:'TIFF',ICO:'ICO',AVIF:'AVIF',HEIC:'HEIC',GIF:'GIF',BMP:'BMP',PDF:'PDF'};
 const MIME={JPEG:'image/jpeg',PNG:'image/png',WebP:'image/webp',TIFF:'image/tiff',ICO:'image/x-icon',AVIF:'image/avif',PDF:'application/pdf'};
@@ -101,7 +101,7 @@ function verifyPDF(bytes,icc,w,h,d){
  }
  return {pageWidth:pageW,pageHeight:pageH};
 }
-function write(im,target){return im.write(actualFormat(target),d=>d.slice())}
+function write(im,target){if(target==='PNG'&&colorBytes(im)){im.settings.setDefine('png:preserve-iCCP','true');im.settings.setDefine('png:exclude-chunk','sRGB');}return im.write(actualFormat(target),d=>d.slice())}
 function encodeWithLimit(im,target,budget){
  if(target==='TIFF'&&im.width*im.height*4>MAX_RESULTS-4096)throw Error('Несжатый TIFF превысит лимит результата');
  const b=write(im,target);if(b.length>MAX_RESULTS||b.length>budget)throw Error('Результат превышает доступный лимит');return b;
@@ -109,8 +109,19 @@ function encodeWithLimit(im,target,budget){
 export function convertMagick(input,type,target,options={},policy=limits()){
  if(!MAP[type]||!MAP[target])throw Error('Неподдерживаемая пара форматов');
  const declared=imageInfo(input,type);if((declared.bits||[]).some(b=>b>8))throw Error('16-битный/HDR исходник не поддерживается без потери точности.');
- const settings=new MagickReadSettings({format:actualFormat(type),frameIndex:0,frameCount:1});
+ const settings=new MagickReadSettings({format:actualFormat(type),frameIndex:0,frameCount:1});if(type==='PNG')settings.setDefine('png:preserve-iCCP','true');
  return ImageMagick.read(input,settings,im=>{
+  if(options.pdfIcc){
+   if(type!=='PNG'||!options.dpiOverride)throw Error('ICC растровой страницы можно назначить только sRGB Canvas.');
+   im.removeProfile('icc');im.removeProfile('icm');
+   // A Canvas created explicitly in sRGB already has the desired pixel values.
+   // Expand grayscale/palette channel layout without relabeling wide-gamut data.
+   if(im.colorSpace!==ColorSpace.sRGB)im.colorSpace=ColorSpace.sRGB;
+   im.colorType=ColorType.TrueColor;im.settings.colorType=ColorType.TrueColor;
+   im.settings.setDefine('png:color-type','2');
+   im.setProfile('icc',options.pdfIcc);
+   if(!eq(colorBytes(im),options.pdfIcc))throw Error('Не удалось встроить ICC растровой страницы.');
+  }
   const originalIcc=colorBytes(im);let originalDpi=options.dpiOverride?{x:Number(options.dpiOverride),y:Number(options.dpiOverride)}:densityOf(im);
   const oldSpace=im.colorSpace,oldDepth=im.depth;
   blockColorSpace(im,originalIcc,target,type,input);
@@ -138,7 +149,8 @@ export function convertMagick(input,type,target,options={},policy=limits()){
   let outDpi=null,iccOK=null,pdfPage=null;
   if(target==='PDF'){pdfPage=verifyPDF(bytes,originalIcc,width,height,actualDpi);outDpi=actualDpi;iccOK=originalIcc?true:null;}
   else if(target!=='ICO'){
-   ImageMagick.read(bytes,new MagickReadSettings({format:actualFormat(target),frameIndex:0,frameCount:1}),out=>{
+   const outSettings=new MagickReadSettings({format:actualFormat(target),frameIndex:0,frameCount:1});if(target==='PNG')outSettings.setDefine('png:preserve-iCCP','true');
+   ImageMagick.read(bytes,outSettings,out=>{
     outDpi=densityOf(out);let outIcc=colorBytes(out);
     if(originalIcc&&!eq(originalIcc,outIcc))throw Error('Выходной ICC-профиль изменился; результат не выдан');
     if(!originalIcc&&outIcc)throw Error('Выходной формат присвоил новый ICC-профиль; результат не выдан');

@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {initMagick,convertMagick} from '../magick-core.js';
 import {detectBytes,imageInfo,planSize} from '../formats.js';
+import {inspectPDFColor,isStandardSRGB} from '../pdf-color.js';
 const root=new URL('../',import.meta.url),read=n=>fs.readFile(new URL('tests/fixtures/'+n,root));
 await initMagick(Buffer.concat(await Promise.all(['0','1'].map(p=>fs.readFile(new URL('vendor/magick/magick.wasm.part'+p,root))))));
 let ok=0,bad=0;
@@ -17,4 +18,9 @@ await test('12MP JPEG, reduce to 2048px',async()=>{let r=await cv('large.jpg','P
 await test('16-bit preflight',async()=>assert.equal(imageInfo(await read('16bit.png'),'PNG').bits[0],16));
 await test('nonstandard gamma without ICC rejected',()=>assert.rejects(cv('nonstandard-gamma.png','JPEG')));
 await test('oversize preflight',()=>assert.throws(()=>planSize({width:20000,height:20000})));
+await test('PDF single sRGB ICC detected',async()=>{let r=await inspectPDFColor(await read('pdf-tagged.pdf'));assert.equal(r.mode,'preserved');assert.equal(r.icc.length,588);assert.equal(r.sourceMatched,true)});
+await test('PDF non-sRGB rejected without consent',async()=>assert.rejects(inspectPDFColor(await read('pdf-wide.pdf'))));
+await test('PDF non-sRGB explicit conversion',async()=>{let r=await inspectPDFColor(await read('pdf-wide.pdf'),true);assert.equal(r.mode,'converted');assert.ok(isStandardSRGB(r.icc));assert.equal(r.sourceMatched,false)});
+await test('PDF untagged assigned sRGB',async()=>{let r=await inspectPDFColor(await read('pdf-gray.pdf'));assert.equal(r.mode,'assigned');assert.ok(isStandardSRGB(r.icc))});
+for(const t of ['PNG','JPEG','TIFF'])await test('Canvas sRGB ICC exact → '+t,async()=>{let r=await inspectPDFColor(await read('pdf-tagged.pdf'));let img=convertMagick(await read('untagged.png'),'PNG',t,{dpiOverride:300,pdfIcc:r.icc});assert.equal(img.metadata.iccPreserved,true);assert.equal(img.metadata.profileBytes,r.icc.length)});
 console.log({ok,bad});process.exitCode=bad?1:0;

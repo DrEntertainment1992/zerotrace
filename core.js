@@ -52,6 +52,17 @@ async function svgRaster(file,options,policy,signal){
  const blob=new Blob([svg.text],{type:'image/svg+xml'}),u=URL.createObjectURL(blob);let im,c;
  try{im=new Image();im.src=u;await im.decode();c=canvas(plan.width,plan.height,policy);c.getContext('2d').drawImage(im,0,0,c.width,c.height);return await encode(c)}finally{URL.revokeObjectURL(u);if(c)c.width=c.height=0;if(im)im.src=''}
 }
+function inspectPDF(input,allowConvert,signal){
+ abortCheck(signal);return new Promise((ok,fail)=>{
+ const w=new Worker(new URL('./pdf-color-worker.js',import.meta.url),{type:'module'});let done=false;
+ const finish=(error,result)=>{if(done)return;done=true;clearTimeout(timer);signal?.removeEventListener('abort',cancel);w.terminate();error?fail(error):ok(result)};
+ const cancel=()=>finish(new DOMException('Отменено','AbortError'));
+ const timer=setTimeout(()=>finish(Error('Анализ ICC-профиля PDF превышает лимит времени.')),30000);
+ signal?.addEventListener('abort',cancel,{once:true});w.onmessage=e=>e.data?.error?finish(Error(e.data.error)):finish(null,e.data);
+ w.onerror=e=>finish(Error('Ошибка анализа ICC PDF: '+(e.message||'не удалось запустить')));
+ w.postMessage({input,allowConvert},[input]);
+ })
+}
 let pdfjs;
 async function pdfModule(){
  if(!pdfjs){pdfjs=await import('./vendor/pdfjs/pdf.mjs');pdfjs.GlobalWorkerOptions.workerSrc=new URL('./vendor/pdfjs/pdf.worker.mjs',import.meta.url).href;}
@@ -62,14 +73,16 @@ function resultFile(r,name){return {blob:new Blob([r.bytes],{type:r.mime}),name,
 export async function convertFile(file,type,target,options={},onResult=()=>{},onProgress=()=>{},signal){
  abortCheck(signal);const policy=limits(),base=baseName(file.name),o={...options};if(!TARGETS[type]?.includes(target)&&type!==target)throw Error('Неподдерживаемая пара');
  if(type==='PDF'){
+  onProgress('Проверка цветовых профилей PDF');const data=await file.arrayBuffer();const color=await inspectPDF(data.slice(0),!!o.allowPdfColorConvert,signal);
   const pdf=await pdfModule();abortCheck(signal);
-  const task=pdf.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false,enableXfa:false,useWasm:false,disableAutoFetch:true,disableStream:true,disableRange:true,maxImageSize:policy.maxPixels,CMapReaderFactory:PackedCMapReaderFactory,StandardFontDataFactory:PackedStandardFontDataFactory,useWorkerFetch:false,cMapPacked:true});
+  const task=pdf.getDocument({data:new Uint8Array(data),isEvalSupported:false,enableXfa:false,useWasm:false,disableAutoFetch:true,disableStream:true,disableRange:true,maxImageSize:policy.maxPixels,CMapReaderFactory:PackedCMapReaderFactory,StandardFontDataFactory:PackedStandardFontDataFactory,useWorkerFetch:false,cMapPacked:true});
   const cancel=()=>{task.destroy().catch(()=>{})};signal?.addEventListener('abort',cancel,{once:true});
   try{const doc=await task.promise;if(doc.numPages>30)throw Error('Максимум 30 страниц');let bytes=0;
    for(let i=1;i<=doc.numPages;i++){abortCheck(signal);onProgress(`Страница ${i}/${doc.numPages}`);const p=await doc.getPage(i),dpi=Number(o.dpi)||150,v=p.getViewport({scale:dpi/72}),c=canvas(Math.ceil(v.width),Math.ceil(v.height),policy);
-    try{const render=p.render({canvasContext:c.getContext('2d',{alpha:false}),viewport:v,background:'#fff'}),abort=()=>render.cancel();signal?.addEventListener('abort',abort,{once:true});try{await render.promise}finally{signal?.removeEventListener('abort',abort)}abortCheck(signal);
-     const png=await encode(c),r=await waitWorker(await png.arrayBuffer(),'PNG',target,{...o,resize:0,dpiOverride:dpi,remaining:(o.remaining||MAX_RESULTS)-bytes},policy,signal);bytes+=r.bytes.length;
-     r.metadata.pdfRaster=true;r.metadata.note='PDF растеризован в sRGB; исходный PDF может содержать несколько цветовых пространств.';onResult(resultFile(r,`${base}-${String(i).padStart(3,'0')}.${EXT[target]}`));
+    try{const ctx=c.getContext('2d',{alpha:false,colorSpace:'srgb'});if(!ctx||ctx.getContextAttributes?.().colorSpace&&ctx.getContextAttributes().colorSpace!=='srgb')throw Error('Не удалось создать sRGB Canvas');
+     const render=p.render({canvasContext:ctx,viewport:v,background:'#fff'}),abort=()=>render.cancel();signal?.addEventListener('abort',abort,{once:true});try{await render.promise}finally{signal?.removeEventListener('abort',abort)}abortCheck(signal);
+     const png=await encode(c),r=await waitWorker(await png.arrayBuffer(),'PNG',target,{...o,resize:0,dpiOverride:dpi,pdfIcc:color.icc,remaining:(o.remaining||MAX_RESULTS)-bytes},policy,signal);bytes+=r.bytes.length;
+     r.metadata.pdfRaster=true;r.metadata.pdfColorMode=color.mode;r.metadata.pdfSourceMatched=color.sourceMatched;r.metadata.note=color.mode==='preserved'?'Растр sRGB; исходный встроенный sRGB ICC сохранён побайтно.'+(color.mixed?' Другие цветовые пространства (например, печатные метки) композитно растеризованы в sRGB.':''):color.mode==='assigned'?'У PDF нет встроенного ICC: растру назначен стандартный sRGB-профиль.':'Явное преобразование PDF в sRGB; исходные профили не сохранены.';onResult(resultFile(r,`${base}-${String(i).padStart(3,'0')}.${EXT[target]}`));
     }finally{c.width=c.height=0;p.cleanup()}
    }
   }finally{signal?.removeEventListener('abort',cancel);await task.destroy().catch(()=>{})}return;
