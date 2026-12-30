@@ -1,0 +1,87 @@
+import {inspectFile,imageInfo,planSize,limits,MAX_RESULTS,MiB} from './formats.js';
+import {PackedCMapReaderFactory,PackedStandardFontDataFactory} from './pdf-resources.js';
+const $=id=>document.getElementById(id);
+export const EXT={JPEG:'jpg',PNG:'png',WebP:'webp',TIFF:'tiff',ICO:'ico',AVIF:'avif',PDF:'pdf'};
+export const TARGETS=Object.fromEntries(['JPEG','PNG','WebP','GIF','BMP','AVIF','HEIC','TIFF','ICO','SVG'].map(k=>[k,['PNG','JPEG','TIFF','PDF','WebP','AVIF','ICO'].filter(t=>t!==k)]));
+TARGETS.PDF=['JPEG','PNG','TIFF'];
+TARGETS.SVG=['PNG','JPEG','TIFF','PDF'];
+export function abortCheck(signal){if(signal?.aborted)throw new DOMException('Преобразование отменено','AbortError')}
+function canvas(w,h,policy=limits()){
+ if(!w||!h||w*h>policy.maxPixels||w>policy.maxSide||h>policy.maxSide)throw Error('Страница или изображение превышают безопасный предел');
+ const c=document.createElement('canvas');c.width=w;c.height=h;return c;
+}
+async function encode(c,mime='image/png',q=.9){let b=await new Promise(r=>c.toBlob(r,mime,q));if(!b||b.type!==mime)throw Error('Браузер не смог кодировать изображение');return b}
+function waitWorker(input,type,target,options,policy,signal){
+ abortCheck(signal);return new Promise((ok,fail)=>{
+  const w=new Worker(new URL('./magick-worker.js',import.meta.url),{type:'module'});
+  let done=false;const finish=(error,result)=>{if(done)return;done=true;clearTimeout(timer);signal?.removeEventListener('abort',cancel);w.terminate();error?fail(error):ok(result)};
+  const cancel=()=>finish(new DOMException('Отменено','AbortError'));
+  const timer=setTimeout(()=>finish(Error('Лимит времени обработки; попробуйте меньшее изображение.')),60000);
+  signal?.addEventListener('abort',cancel,{once:true});w.onmessage=e=>e.data?.error?finish(Error(e.data.error)):finish(null,e.data);
+  w.onerror=e=>finish(Error('Ошибка локального WASM-декодера: '+(e.message||'не удалось запустить')));
+  w.postMessage({input,type,target,options,policy},[input]);
+ })
+}
+const safeTags=new Set(['svg','g','defs','path','rect','circle','ellipse','line','polyline','polygon','text','tspan','linearGradient','radialGradient','stop','clipPath','mask','pattern','title','desc','use']);
+export function sanitizeSvg(text){
+ if(/<!DOCTYPE|<!ENTITY/i.test(text))throw Error('SVG с DTD и внешними сущностями отклонён');
+ const doc=new DOMParser().parseFromString(text,'image/svg+xml'),root=doc.documentElement;
+ if(root.localName!=='svg'||doc.querySelector('parsererror'))throw Error('Некорректный SVG');
+ const els=[...root.querySelectorAll('*')];if(els.length>15000)throw Error('Слишком сложный SVG');
+ for(const el of [root,...els]){
+  if(el!==root&&!safeTags.has(el.localName)){el.remove();continue;}
+  for(const a of [...el.attributes]){
+   const k=a.localName.toLowerCase(),v=a.value.trim();
+   if(k.startsWith('on')||['style','src','srcset','action','systemlanguage','base'].includes(k)&&(/url\s*\(|@import|javascript:|https?:|\/\//i.test(v)||k!=='style')) {el.removeAttributeNode(a);continue}
+   if(k==='href'&&!/^#[A-Za-z0-9._:-]+$/.test(v)){el.removeAttributeNode(a);continue}
+   if(/url\s*\(/i.test(v)&&!/^(?:\s*url\(\s*#[A-Za-z0-9._:-]+\s*\)\s*)$/i.test(v)){el.removeAttributeNode(a);continue}
+   if(/javascript:|data:|https?:\/\//i.test(v)&&!k.startsWith('xmlns'))el.removeAttributeNode(a);
+  }
+ }
+ const unit=v=>{if(!v)return null;const m=v.match(/^([\d.]+)(px|pt|mm|cm|in)?$/);if(!m)return null;return +m[1]*({px:1,pt:96/72,mm:96/25.4,cm:96/2.54,in:96}[m[2]||'px'])};
+ let box=root.getAttribute('viewBox')?.trim().split(/[\s,]+/).map(Number);let w=unit(root.getAttribute('width')),h=unit(root.getAttribute('height'));
+ if((!w||!h)&&box?.length===4&&box[2]>0&&box[3]>0){w=w||box[2];h=h||box[3];}
+ if(!w||!h)throw Error('SVG должен иметь width/height или viewBox');
+ w=Math.ceil(w);h=Math.ceil(h);planSize({width:w,height:h});
+ root.setAttribute('width',String(w));root.setAttribute('height',String(h));
+ if(!root.hasAttribute('xmlns'))root.setAttribute('xmlns','http://www.w3.org/2000/svg');
+ return {text:new XMLSerializer().serializeToString(root),width:w,height:h};
+}
+async function svgRaster(file,options,policy,signal){
+ if(file.size>5*MiB)throw Error('SVG больше 5 МБ');const svg=sanitizeSvg(await file.text());abortCheck(signal);const plan=planSize(svg,options,policy);
+ const blob=new Blob([svg.text],{type:'image/svg+xml'}),u=URL.createObjectURL(blob);let im,c;
+ try{im=new Image();im.src=u;await im.decode();c=canvas(plan.width,plan.height,policy);c.getContext('2d').drawImage(im,0,0,c.width,c.height);return await encode(c)}finally{URL.revokeObjectURL(u);if(c)c.width=c.height=0;if(im)im.src=''}
+}
+let pdfjs;
+async function pdfModule(){
+ if(!pdfjs){pdfjs=await import('./vendor/pdfjs/pdf.mjs');pdfjs.GlobalWorkerOptions.workerSrc=new URL('./vendor/pdfjs/pdf.worker.mjs',import.meta.url).href;}
+ return pdfjs;
+}
+function baseName(name){return (name.replace(/\.[^.]+$/,'')||'file').replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_').slice(0,180)}
+function resultFile(r,name){return {blob:new Blob([r.bytes],{type:r.mime}),name,width:r.width,height:r.height,metadata:r.metadata}}
+export async function convertFile(file,type,target,options={},onResult=()=>{},onProgress=()=>{},signal){
+ abortCheck(signal);const policy=limits(),base=baseName(file.name),o={...options};if(!TARGETS[type]?.includes(target)&&type!==target)throw Error('Неподдерживаемая пара');
+ if(type==='PDF'){
+  const pdf=await pdfModule();abortCheck(signal);
+  const task=pdf.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false,enableXfa:false,useWasm:false,disableAutoFetch:true,disableStream:true,disableRange:true,maxImageSize:policy.maxPixels,CMapReaderFactory:PackedCMapReaderFactory,StandardFontDataFactory:PackedStandardFontDataFactory,useWorkerFetch:false,cMapPacked:true});
+  const cancel=()=>{task.destroy().catch(()=>{})};signal?.addEventListener('abort',cancel,{once:true});
+  try{const doc=await task.promise;if(doc.numPages>30)throw Error('Максимум 30 страниц');let bytes=0;
+   for(let i=1;i<=doc.numPages;i++){abortCheck(signal);onProgress(`Страница ${i}/${doc.numPages}`);const p=await doc.getPage(i),dpi=Number(o.dpi)||150,v=p.getViewport({scale:dpi/72}),c=canvas(Math.ceil(v.width),Math.ceil(v.height),policy);
+    try{const render=p.render({canvasContext:c.getContext('2d',{alpha:false}),viewport:v,background:'#fff'}),abort=()=>render.cancel();signal?.addEventListener('abort',abort,{once:true});try{await render.promise}finally{signal?.removeEventListener('abort',abort)}abortCheck(signal);
+     const png=await encode(c),r=await waitWorker(await png.arrayBuffer(),'PNG',target,{...o,resize:0,dpiOverride:dpi,remaining:(o.remaining||MAX_RESULTS)-bytes},policy,signal);bytes+=r.bytes.length;
+     r.metadata.pdfRaster=true;r.metadata.note='PDF растеризован в sRGB; исходный PDF может содержать несколько цветовых пространств.';onResult(resultFile(r,`${base}-${String(i).padStart(3,'0')}.${EXT[target]}`));
+    }finally{c.width=c.height=0;p.cleanup()}
+   }
+  }finally{signal?.removeEventListener('abort',cancel);await task.destroy().catch(()=>{})}return;
+ }
+ if(type==='SVG'){
+  const png=await svgRaster(file,o,policy,signal),r=await waitWorker(await png.arrayBuffer(),'PNG',target,{...o,resize:0},policy,signal);r.metadata.note='Векторный SVG растеризован; исходный растровый ICC отсутствует.';onResult(resultFile(r,`${base}.${EXT[target]}`));return
+ }
+ const raw=await file.arrayBuffer(),info=imageInfo(new Uint8Array(raw),type);
+ // Reject unsafe declared image sizes before invoking the WASM decoder.
+ if((info.bits||[]).some(b=>b>8))throw Error("16-битный/HDR исходник не поддерживается без потери точности.");
+ planSize(info,o,policy);abortCheck(signal);onProgress(`${info.width}×${info.height}, локальный кодек`);
+ const r=await waitWorker(raw,type,target,o,policy,signal);
+ abortCheck(signal);onResult(resultFile(r,`${base}.${EXT[target]}`));
+}
+export {inspectFile,limits};
