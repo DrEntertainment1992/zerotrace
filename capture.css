@@ -1,0 +1,18 @@
+/* Capture visual only: compositor transforms + opacity, no continuous idle animation. */
+.stage:not(.working):not(.done)>.paper,.stage:not(.working):not(.done)>.halo{display:none}
+.capture{position:absolute;inset:0;perspective:630px;overflow:hidden;pointer-events:none;isolation:isolate}
+.stage.working>.capture,.stage.done>.capture{display:none}
+.capture-floor{position:absolute;width:190px;height:125px;left:50%;top:51%;transform:translate(-50%,-10%) scaleY(.5);background:radial-gradient(ellipse,#3b80d24d,#72b7ed38 42%,transparent 73%);filter:blur(16px)}
+.capture-tray{position:absolute;width:147px;height:123px;left:50%;top:54%;transform:translate(-50%,-30%) rotateX(58deg) rotateZ(-9deg);border-radius:25px;background:linear-gradient(140deg,#ffffffca,#abd8fb9e 42%,#6caee879);border:1px solid #fff;box-shadow:0 10px 0 -3px #8ac2e87a,0 13px 15px #4278b239,inset 0 1px 5px #fff,inset 0 -8px 16px #2b86d02d;transition:transform .4s cubic-bezier(.15,.7,.2,1.1),box-shadow .3s}
+.capture-tray i{position:absolute;inset:4px;border:1px solid #f5fcff99;border-radius:22px}.capture-tray i:nth-child(2){inset:8px;border-radius:19px;opacity:.65}.capture-tray i:nth-child(3){inset:14px;border-radius:16px;opacity:.45}
+.capture-ring{position:absolute;width:200px;height:145px;left:50%;top:54%;border-radius:50%;border:1px solid #8bc7f63b;transform:translate(-50%,-30%) rotateX(58deg)}.capture-ring.second{width:242px;height:184px;opacity:.65}
+.drop.over .capture-tray{transform:translate(-50%,-29%) rotateX(49deg) rotateZ(-4deg) scale(1.05);box-shadow:0 10px 0 -3px #a4d5ff99,0 0 22px 4px #d5faff9f,inset 0 1px 5px #fff,inset 0 -8px 16px #309be944}
+.capture-plus{position:absolute;left:50%;top:36%;width:61px;height:61px;border:1px solid #fff9;border-radius:17px;background:linear-gradient(140deg,#e9faffd6,#86c9ee67);color:#4d93d0;display:grid;place-items:center;transform:translate(-50%,-50%) rotate(-7deg);box-shadow:0 10px 24px #4888c51e,inset 0 1px 3px #fff9;transition:transform .28s}
+.capture-plus svg{width:30px;height:30px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round}.drop.over .capture-plus,.drop:hover .capture-plus{transform:translate(-50%,-67%) rotate(1deg) scale(1.1)}
+.capture-stack,.capture-fx{position:absolute;inset:0;pointer-events:none}
+.capture-sheet{position:absolute;top:43%;left:50%;width:74px;height:95px;border-radius:14px;box-shadow:0 12px 26px #2776b62c,inset 0 1px 4px #ffffffda,inset 0 -7px 12px #367cd32c;display:grid;place-items:center;border:1px solid #fff9;background:linear-gradient(145deg,#fff9,#c8e8ffb5 40%,#69b4eeab);transform-origin:center 85%;color:#3475b2}
+.capture-sheet:before{content:"";position:absolute;inset:4px;border:1px solid #fff8;border-radius:11px}.capture-sheet svg{width:30px;height:30px;stroke:currentColor;fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round;align-self:end;margin-top:8px}.capture-sheet strong{font-size:13px;letter-spacing:.04em;align-self:start;margin-top:3px}
+.capture-slot-0{transform:translate(-50%,-50%) rotate(-7deg) scale(1)}.capture-slot-1{transform:translate(calc(-50% + 15px),calc(-50% - 7px)) rotate(10deg) scale(.96)}.capture-slot-2{transform:translate(calc(-50% - 14px),calc(-50% - 12px)) rotate(-17deg) scale(.91)}
+.capture-pulse{position:absolute;left:50%;top:55%;width:147px;height:121px;border:2px solid #7ab8f0;border-radius:28px;opacity:0}
+.capture-spark{position:absolute;left:50%;top:50%;width:5px;height:5px;background:#a5ddff;border:1px solid #fff;border-radius:50%;box-shadow:0 0 7px #7cbdf7;opacity:0}
+@media(prefers-reduced-motion:reduce){.capture *, .capture{animation:none!important;transition:none!important}}
