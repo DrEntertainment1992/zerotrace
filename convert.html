@@ -1,30 +1,46 @@
 <!doctype html>
 <html lang="ru"><head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob: data:; font-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; media-src blob:; manifest-src 'self'">
 <meta name="referrer" content="no-referrer">
 <title>ZeroTrace — конвертер PDF, изображений, таблиц, документов, аудио и видео</title><meta name="description" content="Локальная конвертация фото и PDF с проверкой DPI и встроенного ICC-профиля.">
-<link rel="stylesheet" href="styles.css">
-</head><body><main>
-<nav class="toolnav"><a href="./">ZeroTrace</a><a href="privacy.html">Конфиденциальность</a></nav><h1>Конвертация файлов <small>v0.07</small></h1>
-<p>Локальный конвертер • файлы остаются в браузере</p>
-<p class="notice">Без загрузки файлов на сервер, регистрации и ИИ. Используем библиотеки, размещённые на этом же сайте. Изображения, PDF, таблицы, документы и медиа обрабатываются локально.</p>
-<p class="notice">Приоритет — сохранение DPI и встроенного ICC-профиля. Если формат не позволяет сохранить их, файл не выдаётся. Для PDF выбирается DPI растра. Единый совместимый sRGB ICC сохраняется побайтно; при отсутствии ICC встраивается стандартный sRGB. Для несовместимых профилей требуется явное разрешение растеризации в sRGB. Изменение размера в пикселях при сохранённом DPI меняет физический размер печати.</p>
-<label id="drop">Перетащите файлы сюда или нажмите для выбора<input id="file" type="file" multiple hidden></label>
+<link rel="stylesheet" href="studio.css?v=008">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+</head><body class="converter-page"><svg xmlns="http://www.w3.org/2000/svg" class="svg-defs" aria-hidden="true"><defs>
+<symbol id="logo" viewBox="0 0 32 32"><path d="M22 4H12L3 16l9 12h10l7-9H17l-5 5-6-8 7-9h9l-7 9h11z" fill="currentColor"/></symbol>
+<symbol id="chevron" viewBox="0 0 24 24"><path d="m8 10 4 4 4-4"/></symbol>
+<symbol id="swap" viewBox="0 0 24 24"><path d="M4 8h16l-4-4m4 12H4l4 4"/></symbol>
+<symbol id="check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+<symbol id="redo" viewBox="0 0 24 24"><path d="M5 8a8 8 0 1 1-1 7M5 3v5h5"/></symbol>
+<symbol id="lock" viewBox="0 0 24 24"><rect x="6" y="11" width="12" height="10" rx="3"/><path d="M9 11V7a3 3 0 1 1 6 0v4"/></symbol>
+</defs></svg>
+<header><a href="./" class="logo"><svg><use href="#logo"/></svg><span>zerotrace<span class="dot">.</span></span></a><a href="privacy.html" class="live">Приватность</a></header>
+<main><section class="studio" aria-label="Конвертер файлов">
+<div class="studio-heading"><h1>Конвертер файлов</h1><p>Обработка на вашем устройстве</p></div>
+<label id="drop" class="drop" tabindex="0" role="button" aria-label="Выбрать файлы"><div class="stage" id="stage" aria-hidden="true">
+<div class="halo"></div>
+<div class="paper paper-back"></div>
+<div class="paper paper-front"><div class="paper-rim"></div><svg class="paper-glyph" viewBox="0 0 60 60"><path id="glyph" d="M10 15h40v30H10z M10 39l12-12 9 9 8-10 11 13 M20 23h.1"/></svg><span id="paper-label">FILE</span><i></i></div>
+<div class="paper paper-output"><div class="paper-rim"></div><svg class="paper-glyph" viewBox="0 0 60 60"><path id="target-glyph" d="M17 9h18l10 10v32H17z M35 9v12h10 M24 30h14m-14 8h11"/></svg><span id="paper-target">FILE</span><i></i></div>
+<div class="scan"></div>
+</div>
+<span class="choose-label">+ Выбрать файлы</span><span class="choose-hint">Или перетащите их сюда</span><input id="file" type="file" multiple hidden></label>
 <div id="files"></div>
-<div id="imageOptions" hidden><label id="dpiLabel" hidden>DPI для PDF <select id="dpi"><option>72</option><option selected>150</option><option>300</option></select></label>
+<details class="advanced" id="settings-panel" hidden><summary>Настройки изображения и PDF</summary><div id="imageOptions" hidden><label id="dpiLabel" hidden>DPI для PDF <select id="dpi"><option>72</option><option selected>150</option><option>300</option></select></label>
 <label id="pdfColorLabel" hidden><input type="checkbox" id="pdfColorConvert"> Разрешить преобразование несовместимых цветовых профилей PDF в sRGB</label>
 <label>Размер фото <select id="resize"><option value="0">Оригинал</option><option value="8192">До 8192 px</option><option value="4096">До 4096 px</option><option value="2048">До 2048 px</option></select></label>
 <label>Качество <select id="quality"><option value=".75">75%</option><option value=".9" selected>90%</option><option value="1">100%</option></select></label>
-<label>Размер ICO <select id="icon"><option value="32">32 px</option><option value="64">64 px</option><option value="128">128 px</option><option value="256" selected>256 px</option></select></label>
+<label id="icoLabel">Размер ICO <select id="icon"><option value="32">32 px</option><option value="64">64 px</option><option value="128">128 px</option><option value="256" selected>256 px</option></select></label>
+</div></details>
+
+<div class="action-row"><button id="run" class="submit" disabled><span id="run-text">Конвертировать</span><svg id="run-check" hidden><use href="#check"/></svg></button><button id="pack" class="secondary" disabled>Упаковать в ZIP</button></div>
+<progress id="progress" max="1" value="0" aria-label="Прогресс обработки" hidden></progress>
+<div class="feedback" aria-live="polite"><p id="status" role="status">Выберите файлы. Формат определяется автоматически.</p></div>
+<div class="small-actions"><button id="cancel" disabled>Отмена</button><button id="clear" class="secondary">Очистить</button></div>
+<div id="results"></div>
+<div class="more-info"><details><summary>Как сохраняются DPI и цвет</summary><p class="notice">Без загрузки файлов на сервер, регистрации и ИИ. Используем библиотеки, размещённые на этом же сайте. Изображения, PDF, таблицы, документы и медиа обрабатываются локально.</p><p class="notice">Приоритет — сохранение DPI и встроенного ICC-профиля. Если формат не позволяет сохранить их, файл не выдаётся. Для PDF выбирается DPI растра. Единый совместимый sRGB ICC сохраняется побайтно; при отсутствии ICC встраивается стандартный sRGB. Для несовместимых профилей требуется явное разрешение растеризации в sRGB. Изменение размера в пикселях при сохранённом DPI меняет физический размер печати.</p><p class="notice">Таблицы CSV / TSV / JSON / XLSX: только значения. Форматирование, графики и формулы не переносятся; сохранённые результаты формул используются, если доступны. ZIP: извлечение и упаковка выбранных файлов без изменения байтов.</p><p class="notice">Документы DOCX / TXT / HTML: перенос текста, заголовков и таблиц без точного оформления и изображений. PDF → TXT: текстовый слой, без OCR.</p><p class="notice">Аудио MP3 / WAV / OGG / M4A; видео MP4 / WebM / GIF. Первый запуск медиа загружает ~12 МБ локального кодека. Аудио до 3 минут, видео до 60 с (30 с на телефоне), GIF до 10 с. Перекодирование может менять качество; GIF ограничен 640 px / 12 FPS без звука.</p></details><details><summary>Форматы и ограничения</summary><p>PDF → PNG / JPEG / TIFF с выбранной плотностью. Растровые изображения: JPEG, PNG, GIF, WebP, BMP, AVIF, TIFF, ICO, HEIC/HEIF (в пределах поддерживаемых кодеком вариантов). GIF и TIFF: первый кадр/страница. SVG → PNG, JPEG, TIFF, PDF; только безопасные локальные векторные элементы. Не все пары форматов совместимы с исходными метаданными. Таблицы: UTF-8 CSV/TSV, JSON-массив строк или объектов, XLSX (до 20 листов, 250 000 ячеек; листы экспортируются отдельно). ZIP: до 60 МБ после распаковки, до 100 файлов, без паролей и ZIP64. Документы — текст и базовая структура, UTF-8. Видео — до 1080p и 60 FPS, без HDR/10-битного видео; неподдерживаемые файлы отклоняются.</p><p id="limits"></p><p>Нет IndexedDB, localStorage, аналитики или истории файлов. Для возвращения памяти нажмите «Очистить» или закройте вкладку. В браузере могут сохраняться обычные статические файлы самого сайта.</p></details>
 </div>
-<p class="notice">Таблицы CSV / TSV / JSON / XLSX: только значения. Форматирование, графики и формулы не переносятся; сохранённые результаты формул используются, если доступны. ZIP: извлечение и упаковка выбранных файлов без изменения байтов.</p>
-<p class="notice">Документы DOCX / TXT / HTML: перенос текста, заголовков и таблиц без точного оформления и изображений. PDF → TXT: текстовый слой, без OCR.</p>
-<p class="notice">Аудио MP3 / WAV / OGG / M4A; видео MP4 / WebM / GIF. Первый запуск медиа загружает ~12 МБ локального кодека. Аудио до 3 минут, видео до 60 с (30 с на телефоне), GIF до 10 с. Перекодирование может менять качество; GIF ограничен 640 px / 12 FPS без звука.</p>
-<p><button id="run" disabled>Конвертировать</button> <button id="pack" class="secondary" disabled>Упаковать в ZIP</button> <button id="cancel" disabled>Отмена</button> <button id="clear" class="secondary">Очистить</button></p>
-<progress id="progress" max="1" value="0"></progress>
-<p id="status" role="status">Выберите файлы.</p><div id="results"></div>
-<details><summary>Форматы и ограничения</summary><p>PDF → PNG / JPEG / TIFF с выбранной плотностью. Растровые изображения: JPEG, PNG, GIF, WebP, BMP, AVIF, TIFF, ICO, HEIC/HEIF (в пределах поддерживаемых кодеком вариантов). GIF и TIFF: первый кадр/страница. SVG → PNG, JPEG, TIFF, PDF; только безопасные локальные векторные элементы. Не все пары форматов совместимы с исходными метаданными. Таблицы: UTF-8 CSV/TSV, JSON-массив строк или объектов, XLSX (до 20 листов, 250 000 ячеек; листы экспортируются отдельно). ZIP: до 60 МБ после распаковки, до 100 файлов, без паролей и ZIP64. Документы — текст и базовая структура, UTF-8. Видео — до 1080p и 60 FPS, без HDR/10-битного видео; неподдерживаемые файлы отклоняются.</p><p id="limits"></p><p>Нет IndexedDB, localStorage, аналитики или истории файлов. Для возвращения памяти нажмите «Очистить» или закройте вкладку. В браузере могут сохраняться обычные статические файлы самого сайта.</p></details>
-<p><a href="tests/selftest.html?v=007">Самопроверка конвертера</a> <a href="licenses.html">Лицензии библиотек</a></p>
-</main><script type="module" src="app.js?v=007"></script></body></html>
+</section></main>
+<footer><span><svg><use href="#lock"/></svg> Файлы остаются на устройстве</span><span class="foot-links"><a href="tests/selftest.html?v=007">Самопроверка</a><a href="licenses.html">Лицензии</a><span>v0.08</span></span></footer>
+<script type="module" src="app.js?v=008"></script></body></html>

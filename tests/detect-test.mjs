@@ -1,0 +1,13 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import {inspectInput} from '../input-detect.js';
+import {packZip} from '../zip-core.js';
+const f=(name,b)=>Object.assign(new Blob([b]),{name});
+test('signature has priority over misleading extension',async()=>assert.equal((await inspectInput(f('fake.txt',await fs.readFile(new URL('./fixtures/tagged.png',import.meta.url))))).type,'PNG'));
+test('text extension and UTF8',async()=>assert.equal((await inspectInput(f('a.csv','имя;код\nАнна;00123'))).type,'CSV'));
+test('ambiguous text only offers safe text types',async()=>assert.deepEqual((await inspectInput(f('unknown','name,value\na,1'))).choices,['TXT','CSV','TSV','JSON','HTML']));
+test('invalid binary cannot be forced into decoder',async()=>assert.deepEqual((await inspectInput(f('unknown.txt',new Uint8Array([0,5,0,180])))).choices,[]));
+test('ZIP with wrong text extension',async()=>assert.equal((await inspectInput(f('a.txt',packZip([{name:'file.txt',bytes:new Uint8Array([65])}])))).type,'ZIP'));
+for(const [type,member] of [['DOCX','word/document.xml'],['XLSX','xl/workbook.xml']])test('recognizes '+type+' with missing extension',async()=>{const bytes=packZip([{name:'[Content_Types].xml',bytes:new Uint8Array([65])},{name:member,bytes:new Uint8Array([65])}]);assert.equal((await inspectInput(f('unknown',bytes))).type,type)});
+test('size limit preserved',async()=>assert.rejects(inspectInput(f('empty',''))));
