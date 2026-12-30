@@ -13,7 +13,7 @@ function canvas(w,h,policy=limits()){
 async function encode(c,mime='image/png',q=.9){let b=await new Promise(r=>c.toBlob(r,mime,q));if(!b||b.type!==mime)throw Error('Браузер не смог кодировать изображение');return b}
 function waitWorker(input,type,target,options,policy,signal){
  abortCheck(signal);return new Promise((ok,fail)=>{
-  const w=new Worker(new URL('./magick-worker.js',import.meta.url),{type:'module'});
+  const w=new Worker(new URL('./magick-worker.js?v=005',import.meta.url),{type:'module'});
   let done=false;const finish=(error,result)=>{if(done)return;done=true;clearTimeout(timer);signal?.removeEventListener('abort',cancel);w.terminate();error?fail(error):ok(result)};
   const cancel=()=>finish(new DOMException('Отменено','AbortError'));
   const timer=setTimeout(()=>finish(Error('Лимит времени обработки; попробуйте меньшее изображение.')),60000);

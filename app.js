@@ -1,4 +1,4 @@
-import {inspectFile,TARGETS,convertFile,limits} from './core.js';
+import {inspectFile,TARGETS,convertFile,limits} from './core.js?v=005';
 import {MAX_FILES,MAX_RESULTS,MiB} from './formats.js';
 const $=id=>document.getElementById(id);
 let entries=[],urls=[],controller=null,busy=false,selecting=false,total=0;

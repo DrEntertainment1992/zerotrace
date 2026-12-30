@@ -1,4 +1,4 @@
-import {convertFile,inspectFile,sanitizeSvg} from '../core.js';
+import {convertFile,inspectFile,sanitizeSvg} from '../core.js?v=005';
 import {detectBytes} from '../formats.js';
 const $=id=>document.getElementById(id);
 function assert(v,msg){if(!v)throw Error(msg)}
