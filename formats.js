@@ -4,12 +4,16 @@ const INF=Number.POSITIVE_INFINITY;
 const utf8=new TextDecoder('utf-8'),ascii=(b,p,n)=>String.fromCharCode(...b.subarray(p,p+n)),dv=b=>new DataView(b.buffer,b.byteOffset,b.byteLength);
 const positive=(w,h)=>{if(!Number.isSafeInteger(w)||!Number.isSafeInteger(h)||w<1||h<1)throw Error('Не удалось определить безопасные размеры изображения');return {width:w,height:h}};
 export function detectBytes(b,name=''){
- if(/\.csv$/i.test(name))return 'CSV';if(/\.tsv$/i.test(name))return 'TSV';if(/\.json$/i.test(name))return 'JSON';
+ if(/\.csv$/i.test(name))return 'CSV';if(/\.tsv$/i.test(name))return 'TSV';if(/\.json$/i.test(name))return 'JSON';if(/\.txt$/i.test(name))return 'TXT';if(/\.html?$/i.test(name))return 'HTML';
  const s=ascii(b,0,Math.min(14,b.length));
  if(b.length>=6&&ascii(b,0,5)==='%PDF-')return 'PDF';
  if(b[0]===255&&b[1]===216&&b[2]===255)return 'JPEG';
  if([137,80,78,71,13,10,26,10].every((v,i)=>b[i]===v))return 'PNG';
  if(s.startsWith('RIFF')&&s.slice(8,12)==='WEBP')return 'WebP';
+ if(s.startsWith('RIFF')&&s.slice(8,12)==='WAVE')return 'WAV';
+ if(s.startsWith('ID3')||b[0]===255&&(b[1]&224)===224&&(b[1]&6)!==0)return 'MP3';
+ if(s.startsWith('OggS'))return 'OGG';
+ if(b[0]===0x1a&&b[1]===0x45&&b[2]===0xdf&&b[3]===0xa3&&utf8.decode(b).includes('webm'))return 'WebM';
  if(/^GIF8[79]a/.test(s))return 'GIF';
  if(s.startsWith('BM'))return 'BMP';
  if(b[0]===0&&b[1]===0&&b[2]===1&&b[3]===0)return 'ICO';
@@ -18,9 +22,11 @@ export function detectBytes(b,name=''){
   const brands=[];for(let i=8;i+4<=Math.min(b.length,dv(b).getUint32(0));i+=4)if(i!==12)brands.push(ascii(b,i,4));
   if(brands.some(s=>['avif','avis'].includes(s)))return 'AVIF';
   if(brands.some(s=>['heic','heix','hevc','hevx','heis','hevm','hevs','mif1','msf1'].includes(s)))return 'HEIC';
+  if(brands.some(s=>['M4A ','M4B '].includes(s)))return 'M4A';
+  if(brands.some(s=>['isom','iso2','iso3','iso4','iso5','iso6','mp41','mp42','avc1','dash','M4V ','qt  '].includes(s)))return 'MP4';
   return 'ISO media';
  }
- if(b[0]===80&&b[1]===75&&((b[2]===3&&b[3]===4)||(b[2]===5&&b[3]===6))){if(/\.xlsx$/i.test(name))return 'XLSX';if(/\.(docx|pptx|xlsm|xlam|ods)$/i.test(name))return 'Office (не поддерживается)';return 'ZIP';}
+ if(b[0]===80&&b[1]===75&&((b[2]===3&&b[3]===4)||(b[2]===5&&b[3]===6))){if(/\.xlsx$/i.test(name))return 'XLSX';if(/\.docx$/i.test(name))return 'DOCX';if(/\.(pptx|xlsm|xlam|docm|ods)$/i.test(name))return 'Office (не поддерживается)';return 'ZIP';}
  const text=utf8.decode(b).replace(/^\uFEFF/,'').trimStart();
  if(/^<\?xml[\s\S]*?\?>\s*(?:<!--[\s\S]*?-->\s*)*<svg(?:\s|>)/i.test(text)||/^<svg(?:\s|>)/i.test(text))return 'SVG';
  return 'Неизвестный';

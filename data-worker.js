@@ -1,2 +1,2 @@
 import {convertData,packData} from './data-core.js?v=006';
-self.onmessage=async({data})=>{try{const results=data.pack?packData(data.files,data.remaining):await convertData(data);self.postMessage({results},results.map(r=>r.bytes.buffer))}catch(e){self.postMessage({error:e.message||String(e)})}};
+self.onmessage=async({data})=>{try{const results=data.pack?packData(data.files,data.remaining):['DOCX','TXT','HTML'].includes(data.type)?await (await import('./doc-core.js?v=007')).convertDocument(data):await convertData(data);self.postMessage({results},results.map(r=>r.bytes.buffer))}catch(e){self.postMessage({error:e.message||String(e)})}};

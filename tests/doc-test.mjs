@@ -1,0 +1,13 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {convertDocument,parseDocx,parseHtml,makeDocx} from '../doc-core.js';
+import {packZip} from '../zip-core.js';
+const enc=s=>new TextEncoder().encode(s),dec=b=>new TextDecoder().decode(b);
+const run=(input,type,target,name='doc.'+type.toLowerCase(),remaining)=>convertDocument({input,type,target,name,remaining});
+const source='<h1>Заголовок</h1><p>Текст &amp; &lt;знак&gt;</p><table><tr><td>А</td><td>Б</td></tr></table><script>alert(1)</script><img src="https://example.test/a">';
+test('HTML safe text, heading/table via DOCX roundtrip',async()=>{const [r]=await run(enc(source),'HTML','DOCX');const doc=parseDocx(r.bytes);assert.deepEqual(doc.blocks,[{kind:'p',text:'Заголовок',level:1},{kind:'p',text:'Текст & <знак>',level:0},{kind:'table',rows:[['А','Б']]}]);const [h]=await run(r.bytes,'DOCX','HTML');const s=dec(h.bytes);assert.match(s,/<h1>Заголовок<\/h1>/);assert.match(s,/<table><tr><td>А<\/td><td>Б/);assert(!s.includes('example.test')&&!s.includes('<script>'))});
+test('TXT UTF-8 including blank lines via DOCX',async()=>{const value='Первая строка\n\nТабуляция\t123\n';const [r]=await run(enc(value),'TXT','DOCX');const [t]=await run(r.bytes,'DOCX','TXT');assert.equal(dec(t.bytes),value)});
+test('HTML resources and scripts not included',async()=>{const [r]=await run(enc(source),'HTML','TXT');assert.equal(dec(r.bytes),'Заголовок\nТекст & <знак>\nА\tБ')});
+test('TXT containing tags is escaped',async()=>{const [r]=await run(enc('<script>x</script> & "yes"'),'TXT','HTML');assert(!dec(r.bytes).includes('<script>'));assert.match(dec(r.bytes),/&lt;script&gt;/)});
+test('malformed ZIP or DTD rejected',async()=>{const x=packZip([{name:'word/document.xml',bytes:enc('<!DOCTYPE doc [<!ENTITY x SYSTEM "https://example.test">]><doc/>')},{name:'[Content_Types].xml',bytes:enc('<Types/>')}]);await assert.rejects(run(x,'DOCX','TXT'),/DTD/);await assert.rejects(run(packZip([{name:'a.txt',bytes:enc('a')}]),'DOCX','TXT'),/не является/)});
+test('invalid charset and output budget',async()=>{await assert.rejects(run(Uint8Array.of(255,255),'TXT','HTML'),/UTF-8/);await assert.rejects(run(enc('hello'),'TXT','DOCX','a.txt',1),/предел/)});

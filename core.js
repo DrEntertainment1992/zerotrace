@@ -1,13 +1,19 @@
-import {inspectFile,imageInfo,planSize,limits,MAX_RESULTS,MiB} from './formats.js?v=006';
+import {inspectFile,imageInfo,planSize,limits,MAX_RESULTS,MiB} from './formats.js?v=007';
 import {PackedCMapReaderFactory,PackedStandardFontDataFactory} from './pdf-resources.js';
 const $=id=>document.getElementById(id);
 export const EXT={JPEG:'jpg',PNG:'png',WebP:'webp',TIFF:'tiff',ICO:'ico',AVIF:'avif',PDF:'pdf'};
 export const TARGETS=Object.fromEntries(['JPEG','PNG','WebP','GIF','BMP','AVIF','HEIC','TIFF','ICO','SVG'].map(k=>[k,['PNG','JPEG','TIFF','PDF','WebP','AVIF','ICO'].filter(t=>t!==k)]));
-TARGETS.PDF=['JPEG','PNG','TIFF'];
+TARGETS.PDF=['JPEG','PNG','TIFF','TXT'];
 TARGETS.SVG=['PNG','JPEG','TIFF','PDF'];
 for(const type of ['CSV','TSV','JSON','XLSX'])TARGETS[type]=['XLSX','CSV','TSV','JSON'].filter(t=>t!==type);
 TARGETS.ZIP=['Извлечь'];
-const DATA_TYPES=new Set(['CSV','TSV','JSON','XLSX','ZIP']);
+for(const type of ['DOCX','TXT','HTML'])TARGETS[type]=['DOCX','TXT','HTML'].filter(t=>t!==type);
+const AUDIO_TARGETS=['MP3','WAV','OGG'];
+for(const type of [...AUDIO_TARGETS,'M4A'])TARGETS[type]=AUDIO_TARGETS.filter(t=>t!==type);
+for(const type of ['MP4','WebM'])TARGETS[type]=['MP4','WebM','GIF',...AUDIO_TARGETS].filter(t=>t!==type);
+TARGETS.GIF.push('MP4','WebM');
+const MEDIA_TYPES=new Set(['MP3','WAV','OGG','MP4','WebM','M4A']);
+const DATA_TYPES=new Set(['CSV','TSV','JSON','XLSX','ZIP','DOCX','TXT','HTML']);
 export function abortCheck(signal){if(signal?.aborted)throw new DOMException('Преобразование отменено','AbortError')}
 function canvas(w,h,policy=limits()){
  if(!w||!h||w*h>policy.maxPixels||w>policy.maxSide||h>policy.maxSide)throw Error('Страница или изображение превышают безопасный предел');
@@ -16,12 +22,23 @@ function canvas(w,h,policy=limits()){
 async function encode(c,mime='image/png',q=.9){let b=await new Promise(r=>c.toBlob(r,mime,q));if(!b||b.type!==mime)throw Error('Браузер не смог кодировать изображение');return b}
 function dataWorker(payload,transfers,signal){
  abortCheck(signal);return new Promise((ok,fail)=>{
- const w=new Worker(new URL('./data-worker.js?v=006',import.meta.url),{type:'module'});let done=false;
+ const w=new Worker(new URL('./data-worker.js?v=007',import.meta.url),{type:'module'});let done=false;
  const finish=(error,result)=>{if(done)return;done=true;clearTimeout(timer);signal?.removeEventListener('abort',cancel);w.terminate();error?fail(error):ok(result)};
  const cancel=()=>finish(new DOMException('Отменено','AbortError'));
  const timer=setTimeout(()=>finish(Error('Лимит времени обработки таблицы или архива.')),45000);
  signal?.addEventListener('abort',cancel,{once:true});w.onmessage=e=>e.data?.error?finish(Error(e.data.error)):finish(null,e.data.results);
  w.onerror=e=>finish(Error('Ошибка локального обработчика: '+(e.message||'не удалось запустить')));
+ w.postMessage(payload,transfers);
+ });
+}
+function mediaWorker(payload,transfers,signal,onProgress){
+ abortCheck(signal);return new Promise((ok,fail)=>{
+ const w=new Worker(new URL('./media-worker.js?v=007',import.meta.url),{type:'module'});let done=false;
+ const finish=(error,result)=>{if(done)return;done=true;clearTimeout(timer);signal?.removeEventListener('abort',cancel);w.terminate();error?fail(error):ok(result)};
+ const cancel=()=>finish(new DOMException('Отменено','AbortError'));
+ const timer=setTimeout(()=>finish(Error('Медиа: превышен лимит времени обработки. Попробуйте меньший файл.')),120000);
+ signal?.addEventListener('abort',cancel,{once:true});w.onmessage=e=>{if(e.data?.progress){onProgress(e.data.progress);return}e.data?.error?finish(Error(e.data.error)):finish(null,e.data.results)};
+ w.onerror=e=>finish(Error('Ошибка локального кодека: '+(e.message||'не удалось запустить')));
  w.postMessage(payload,transfers);
  });
 }
@@ -92,9 +109,23 @@ function baseName(name){return (name.replace(/\.[^.]+$/,'')||'file').replace(/[\
 function resultFile(r,name){return {blob:new Blob([r.bytes],{type:r.mime}),name,width:r.width,height:r.height,metadata:r.metadata}}
 export async function convertFile(file,type,target,options={},onResult=()=>{},onProgress=()=>{},signal){
  abortCheck(signal);const policy=limits(),base=baseName(file.name),o={...options};if(!TARGETS[type]?.includes(target)&&type!==target)throw Error('Неподдерживаемая пара');
+ if(MEDIA_TYPES.has(type)||type==='GIF'&&MEDIA_TYPES.has(target)){
+  if(file.size>30*MiB)throw Error('Файл больше 30 МБ');const input=await file.arrayBuffer();
+  const results=await mediaWorker({input,type,target,name:file.name,remaining:o.remaining??MAX_RESULTS,mobile:policy.mobile},[input],signal,onProgress);for(const r of results){abortCheck(signal);onResult(dataResult(r))}return;
+ }
  if(DATA_TYPES.has(type)){
   onProgress('Локальная обработка данных');if(file.size>30*MiB)throw Error('Файл больше 30 МБ');const input=await file.arrayBuffer();
   const results=await dataWorker({input,type,target,name:file.name,remaining:o.remaining??MAX_RESULTS},[input],signal);for(const r of results){abortCheck(signal);onResult(dataResult(r))}return;
+ }
+ if(type==='PDF'&&target==='TXT'){
+  onProgress('Извлечение текстового слоя PDF');const data=await file.arrayBuffer(),pdf=await pdfModule();abortCheck(signal);
+  const task=pdf.getDocument({data:new Uint8Array(data),isEvalSupported:false,enableXfa:false,useWasm:false,disableAutoFetch:true,disableStream:true,disableRange:true,CMapReaderFactory:PackedCMapReaderFactory,StandardFontDataFactory:PackedStandardFontDataFactory,useWorkerFetch:false,cMapPacked:true});
+  const cancel=()=>{task.destroy().catch(()=>{})};signal?.addEventListener('abort',cancel,{once:true});
+  try{const doc=await task.promise;if(doc.numPages>30)throw Error('Максимум 30 страниц');let pages=[],length=0;
+   for(let i=1;i<=doc.numPages;i++){abortCheck(signal);onProgress('Текст страницы '+i+'/'+doc.numPages);const page=await doc.getPage(i);try{const t=await page.getTextContent();const str=t.items.map(x=>typeof x.str==='string'?x.str+(x.hasEOL?'\n':' '):'').join('').trimEnd();length+=str.length;if(length>8*MiB)throw Error('Текст PDF превышает предел');pages.push(str)}finally{page.cleanup()}}
+   if(!pages.some(x=>x.trim()))throw Error('В PDF нет текстового слоя. Для сканов требуется OCR, пока не поддерживается.');
+   const blob=new Blob([pages.join('\n\f\n')],{type:'text/plain;charset=utf-8'});if(blob.size>(o.remaining??MAX_RESULTS))throw Error('Результат превышает предел');onResult({blob,name:base+'.txt',metadata:{kind:'document',note:'Текстовый слой PDF; расположение, изображения и оформление не переносятся. Страницы без текста: '+pages.filter(x=>!x.trim()).length+'.'}})
+  }finally{signal?.removeEventListener('abort',cancel);await task.destroy().catch(()=>{})}return;
  }
  if(type==='PDF'){
   onProgress('Проверка цветовых профилей PDF');const data=await file.arrayBuffer();const color=await inspectPDF(data.slice(0),!!o.allowPdfColorConvert,signal);

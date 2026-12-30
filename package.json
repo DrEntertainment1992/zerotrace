@@ -1,1 +1,1 @@
-{"name":"zerotrace","version":"0.6.0","private":true,"type":"module","scripts":{"test":"node tests/node-test.mjs && node tests/data-test.mjs"}}
+{"name":"zerotrace","version":"0.7.0","private":true,"type":"module","scripts":{"test":"node tests/node-test.mjs && node tests/data-test.mjs && node --test tests/doc-test.mjs tests/media-test.mjs"}}

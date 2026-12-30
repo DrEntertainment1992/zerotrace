@@ -1,5 +1,5 @@
-import {convertFile,inspectFile,sanitizeSvg,makeArchive} from '../core.js?v=006';
-import {detectBytes} from '../formats.js?v=006';
+import {convertFile,inspectFile,sanitizeSvg,makeArchive} from '../core.js?v=007';
+import {detectBytes} from '../formats.js?v=007';
 const $=id=>document.getElementById(id);
 function assert(v,msg){if(!v)throw Error(msg)}
 async function file(name){const resp=await fetch('fixtures/'+name);assert(resp.ok,'Fixture not found');return new File([await resp.blob()],name)}
@@ -33,6 +33,13 @@ $('run').onclick=async()=>{let ok=0,bad=0;const out=$('output');out.replaceChild
  await test('ZIP: два файла без изменения байтов',async()=>{const blob=new File([Uint8Array.of(0,255,1,7,128)],'тест.bin');const [z]=await makeArchive([csv,blob]);const r=await data(new File([z.blob],z.name),'Извлечь');assert(r.length===2&&r[1].name===blob.name&&same(Array.from(new Uint8Array(await r[1].blob.arrayBuffer())),[0,255,1,7,128]),'Бинарный файл изменился');assert(await r[0].blob.text()===await csv.text(),'CSV изменился')});
  await test('ZIP: отказ при повреждении',async()=>{const [z]=await makeArchive([csv]);const b=new Uint8Array(await z.blob.arrayBuffer());b[b.length-22]=0;let blocked=false;try{await data(new File([b],'broken.zip'),'Извлечь')}catch(e){blocked=/ZIP/.test(e.message)}assert(blocked,'Повреждённый архив не отклонён')});
  await test('ZIP: лимит результата',async()=>{const [z]=await makeArchive([csv]);let blocked=false;try{await data(new File([z.blob],z.name),'Извлечь',{remaining:1})}catch(e){blocked=/объём|предел/.test(e.message)}assert(blocked,'Лимит не сработал')});
+ await test('TXT → DOCX → TXT',async()=>{const value='Первая строка\n\nТабуляция\t123\n', [d]=await data(txt(value,'doc.txt'),'DOCX'),[r]=await data(new File([d.blob],d.name),'TXT');assert(await r.blob.text()===value,'Текст изменился')});
+ await test('HTML → DOCX → безопасный HTML',async()=>{const [d]=await data(txt('<h1>Заголовок</h1><p>Текст &amp; &lt;знак&gt;</p><table><tr><td>A</td><td>B</td></tr></table><script>alert(1)</script><img src="https://example.test/a">','doc.html'),'DOCX');const [h]=await data(new File([d.blob],d.name),'HTML');const raw=await h.blob.text();assert(raw.includes('<h1>Заголовок</h1>')&&raw.includes('<table><tr><td>A</td><td>B')&&!raw.includes('example.test')&&!raw.includes('<script>'),'Структура или безопасность HTML')});
+ await test('PDF → TXT: извлечение текста',async()=>{const [r]=await data(await file('pages.pdf'),'TXT');assert((await r.blob.text()).includes('ZeroTrace test'),'Текст PDF не извлечён')});
+ await test('WAV → MP3 → WAV',async()=>{const [m]=await data(await file('media-test.wav'),'MP3'),[w]=await data(new File([m.blob],m.name),'WAV');assert(await inspectFile(new File([w.blob],w.name))==='WAV'&&Math.abs(w.metadata.duration-1)<.15,'Аудио не прошло проверку')});
+ await test('WAV → OGG → WAV',async()=>{const [m]=await data(await file('media-test.wav'),'OGG'),[w]=await data(new File([m.blob],m.name),'WAV');assert(await inspectFile(new File([m.blob],m.name))==='OGG'&&Math.abs(w.metadata.duration-1)<.15,'OGG не прошёл проверку')});
+ await test('MP4 → WebM → MP4',async()=>{const [m]=await data(await file('media-test.mp4'),'WebM'),[w]=await data(new File([m.blob],m.name),'MP4');assert(await inspectFile(new File([w.blob],w.name))==='MP4'&&Math.abs(w.metadata.duration-1)<.15,'Видео не прошло проверку')});
+ await test('MP4 → GIF и WAV',async()=>{for(const t of ['GIF','WAV']){const [r]=await data(await file('media-test.mp4'),t);assert(await inspectFile(new File([r.blob],r.name))===t&&Math.abs(r.metadata.duration-1)<.15,'Медиа не прошло проверку')}});
  const external=performance.getEntriesByType('resource').filter(e=>{try{return new URL(e.name).protocol.match(/^https?:$/)&&new URL(e.name).origin!==location.origin}catch{return false}});
  await test('Запросы из основной страницы',()=>assert(external.length===0,'Внешние ресурсы: '+external.length));
  $('status').textContent='Завершено: '+ok+' успешно, '+bad+' ошибок · '+Math.round((performance.now()-start)/1000)+' с';$('run').disabled=false;

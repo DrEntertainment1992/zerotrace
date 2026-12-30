@@ -1,0 +1,18 @@
+{
+  "name": "zero-v007deps",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "esbuild": "0.28.2",
+    "parse5": "8.1.1",
+    "saxes": "6.0.0"
+  }
+}

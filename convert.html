@@ -4,12 +4,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob: data:; font-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; media-src blob:; manifest-src 'self'">
 <meta name="referrer" content="no-referrer">
-<title>ZeroTrace — конвертер PDF, изображений, таблиц и ZIP</title><meta name="description" content="Локальная конвертация фото и PDF с проверкой DPI и встроенного ICC-профиля.">
+<title>ZeroTrace — конвертер PDF, изображений, таблиц, документов, аудио и видео</title><meta name="description" content="Локальная конвертация фото и PDF с проверкой DPI и встроенного ICC-профиля.">
 <link rel="stylesheet" href="styles.css">
 </head><body><main>
-<nav class="toolnav"><a href="./">ZeroTrace</a><a href="privacy.html">Конфиденциальность</a></nav><h1>Конвертация файлов <small>v0.06</small></h1>
+<nav class="toolnav"><a href="./">ZeroTrace</a><a href="privacy.html">Конфиденциальность</a></nav><h1>Конвертация файлов <small>v0.07</small></h1>
 <p>Локальный конвертер • файлы остаются в браузере</p>
-<p class="notice">Без загрузки файлов на сервер, регистрации и ИИ. Используем библиотеки, размещённые на этом же сайте. Изображения, PDF, таблицы и ZIP обрабатываются локально.</p>
+<p class="notice">Без загрузки файлов на сервер, регистрации и ИИ. Используем библиотеки, размещённые на этом же сайте. Изображения, PDF, таблицы, документы и медиа обрабатываются локально.</p>
 <p class="notice">Приоритет — сохранение DPI и встроенного ICC-профиля. Если формат не позволяет сохранить их, файл не выдаётся. Для PDF выбирается DPI растра. Единый совместимый sRGB ICC сохраняется побайтно; при отсутствии ICC встраивается стандартный sRGB. Для несовместимых профилей требуется явное разрешение растеризации в sRGB. Изменение размера в пикселях при сохранённом DPI меняет физический размер печати.</p>
 <label id="drop">Перетащите файлы сюда или нажмите для выбора<input id="file" type="file" multiple hidden></label>
 <div id="files"></div>
@@ -20,9 +20,11 @@
 <label>Размер ICO <select id="icon"><option value="32">32 px</option><option value="64">64 px</option><option value="128">128 px</option><option value="256" selected>256 px</option></select></label>
 </div>
 <p class="notice">Таблицы CSV / TSV / JSON / XLSX: только значения. Форматирование, графики и формулы не переносятся; сохранённые результаты формул используются, если доступны. ZIP: извлечение и упаковка выбранных файлов без изменения байтов.</p>
+<p class="notice">Документы DOCX / TXT / HTML: перенос текста, заголовков и таблиц без точного оформления и изображений. PDF → TXT: текстовый слой, без OCR.</p>
+<p class="notice">Аудио MP3 / WAV / OGG / M4A; видео MP4 / WebM / GIF. Первый запуск медиа загружает ~12 МБ локального кодека. Аудио до 3 минут, видео до 60 с (30 с на телефоне), GIF до 10 с. Перекодирование может менять качество; GIF ограничен 640 px / 12 FPS без звука.</p>
 <p><button id="run" disabled>Конвертировать</button> <button id="pack" class="secondary" disabled>Упаковать в ZIP</button> <button id="cancel" disabled>Отмена</button> <button id="clear" class="secondary">Очистить</button></p>
 <progress id="progress" max="1" value="0"></progress>
 <p id="status" role="status">Выберите файлы.</p><div id="results"></div>
-<details><summary>Форматы и ограничения</summary><p>PDF → PNG / JPEG / TIFF с выбранной плотностью. Растровые изображения: JPEG, PNG, GIF, WebP, BMP, AVIF, TIFF, ICO, HEIC/HEIF (в пределах поддерживаемых кодеком вариантов). GIF и TIFF: первый кадр/страница. SVG → PNG, JPEG, TIFF, PDF; только безопасные локальные векторные элементы. Не все пары форматов совместимы с исходными метаданными. Таблицы: UTF-8 CSV/TSV, JSON-массив строк или объектов, XLSX (до 20 листов, 250 000 ячеек; листы экспортируются отдельно). ZIP: до 60 МБ после распаковки, до 100 файлов, без паролей и ZIP64.</p><p id="limits"></p><p>Нет IndexedDB, localStorage, аналитики или истории файлов. Для возвращения памяти нажмите «Очистить» или закройте вкладку. В браузере могут сохраняться обычные статические файлы самого сайта.</p></details>
-<p><a href="tests/selftest.html?v=006">Самопроверка конвертера</a> <a href="licenses.html">Лицензии библиотек</a></p>
-</main><script type="module" src="app.js?v=006"></script></body></html>
+<details><summary>Форматы и ограничения</summary><p>PDF → PNG / JPEG / TIFF с выбранной плотностью. Растровые изображения: JPEG, PNG, GIF, WebP, BMP, AVIF, TIFF, ICO, HEIC/HEIF (в пределах поддерживаемых кодеком вариантов). GIF и TIFF: первый кадр/страница. SVG → PNG, JPEG, TIFF, PDF; только безопасные локальные векторные элементы. Не все пары форматов совместимы с исходными метаданными. Таблицы: UTF-8 CSV/TSV, JSON-массив строк или объектов, XLSX (до 20 листов, 250 000 ячеек; листы экспортируются отдельно). ZIP: до 60 МБ после распаковки, до 100 файлов, без паролей и ZIP64. Документы — текст и базовая структура, UTF-8. Видео — до 1080p и 60 FPS, без HDR/10-битного видео; неподдерживаемые файлы отклоняются.</p><p id="limits"></p><p>Нет IndexedDB, localStorage, аналитики или истории файлов. Для возвращения памяти нажмите «Очистить» или закройте вкладку. В браузере могут сохраняться обычные статические файлы самого сайта.</p></details>
+<p><a href="tests/selftest.html?v=007">Самопроверка конвертера</a> <a href="licenses.html">Лицензии библиотек</a></p>
+</main><script type="module" src="app.js?v=007"></script></body></html>
