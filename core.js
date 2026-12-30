@@ -1,19 +1,39 @@
-import {inspectFile,imageInfo,planSize,limits,MAX_RESULTS,MiB} from './formats.js';
+import {inspectFile,imageInfo,planSize,limits,MAX_RESULTS,MiB} from './formats.js?v=006';
 import {PackedCMapReaderFactory,PackedStandardFontDataFactory} from './pdf-resources.js';
 const $=id=>document.getElementById(id);
 export const EXT={JPEG:'jpg',PNG:'png',WebP:'webp',TIFF:'tiff',ICO:'ico',AVIF:'avif',PDF:'pdf'};
 export const TARGETS=Object.fromEntries(['JPEG','PNG','WebP','GIF','BMP','AVIF','HEIC','TIFF','ICO','SVG'].map(k=>[k,['PNG','JPEG','TIFF','PDF','WebP','AVIF','ICO'].filter(t=>t!==k)]));
 TARGETS.PDF=['JPEG','PNG','TIFF'];
 TARGETS.SVG=['PNG','JPEG','TIFF','PDF'];
+for(const type of ['CSV','TSV','JSON','XLSX'])TARGETS[type]=['XLSX','CSV','TSV','JSON'].filter(t=>t!==type);
+TARGETS.ZIP=['Извлечь'];
+const DATA_TYPES=new Set(['CSV','TSV','JSON','XLSX','ZIP']);
 export function abortCheck(signal){if(signal?.aborted)throw new DOMException('Преобразование отменено','AbortError')}
 function canvas(w,h,policy=limits()){
  if(!w||!h||w*h>policy.maxPixels||w>policy.maxSide||h>policy.maxSide)throw Error('Страница или изображение превышают безопасный предел');
  const c=document.createElement('canvas');c.width=w;c.height=h;return c;
 }
 async function encode(c,mime='image/png',q=.9){let b=await new Promise(r=>c.toBlob(r,mime,q));if(!b||b.type!==mime)throw Error('Браузер не смог кодировать изображение');return b}
+function dataWorker(payload,transfers,signal){
+ abortCheck(signal);return new Promise((ok,fail)=>{
+ const w=new Worker(new URL('./data-worker.js?v=006',import.meta.url),{type:'module'});let done=false;
+ const finish=(error,result)=>{if(done)return;done=true;clearTimeout(timer);signal?.removeEventListener('abort',cancel);w.terminate();error?fail(error):ok(result)};
+ const cancel=()=>finish(new DOMException('Отменено','AbortError'));
+ const timer=setTimeout(()=>finish(Error('Лимит времени обработки таблицы или архива.')),45000);
+ signal?.addEventListener('abort',cancel,{once:true});w.onmessage=e=>e.data?.error?finish(Error(e.data.error)):finish(null,e.data.results);
+ w.onerror=e=>finish(Error('Ошибка локального обработчика: '+(e.message||'не удалось запустить')));
+ w.postMessage(payload,transfers);
+ });
+}
+function dataResult(r){return {blob:new Blob([r.bytes],{type:r.mime}),name:r.name,metadata:r.metadata}}
+export async function makeArchive(files,remaining=MAX_RESULTS,signal){
+ abortCheck(signal);if(!files.length||files.length>10||files.some(f=>f.size>30*MiB)||files.reduce((s,f)=>s+f.size,0)>60*MiB)throw Error('ZIP: до 10 файлов, 30 МБ на файл, суммарно до 60 МБ');
+ const input=[];for(const f of files){abortCheck(signal);input.push({name:f.name,input:await f.arrayBuffer()})}
+ const results=await dataWorker({pack:true,files:input,remaining},input.map(f=>f.input),signal);return results.map(dataResult);
+}
 function waitWorker(input,type,target,options,policy,signal){
  abortCheck(signal);return new Promise((ok,fail)=>{
-  const w=new Worker(new URL('./magick-worker.js?v=005',import.meta.url),{type:'module'});
+  const w=new Worker(new URL('./magick-worker.js?v=006',import.meta.url),{type:'module'});
   let done=false;const finish=(error,result)=>{if(done)return;done=true;clearTimeout(timer);signal?.removeEventListener('abort',cancel);w.terminate();error?fail(error):ok(result)};
   const cancel=()=>finish(new DOMException('Отменено','AbortError'));
   const timer=setTimeout(()=>finish(Error('Лимит времени обработки; попробуйте меньшее изображение.')),60000);
@@ -72,6 +92,10 @@ function baseName(name){return (name.replace(/\.[^.]+$/,'')||'file').replace(/[\
 function resultFile(r,name){return {blob:new Blob([r.bytes],{type:r.mime}),name,width:r.width,height:r.height,metadata:r.metadata}}
 export async function convertFile(file,type,target,options={},onResult=()=>{},onProgress=()=>{},signal){
  abortCheck(signal);const policy=limits(),base=baseName(file.name),o={...options};if(!TARGETS[type]?.includes(target)&&type!==target)throw Error('Неподдерживаемая пара');
+ if(DATA_TYPES.has(type)){
+  onProgress('Локальная обработка данных');if(file.size>30*MiB)throw Error('Файл больше 30 МБ');const input=await file.arrayBuffer();
+  const results=await dataWorker({input,type,target,name:file.name,remaining:o.remaining??MAX_RESULTS},[input],signal);for(const r of results){abortCheck(signal);onResult(dataResult(r))}return;
+ }
  if(type==='PDF'){
   onProgress('Проверка цветовых профилей PDF');const data=await file.arrayBuffer();const color=await inspectPDF(data.slice(0),!!o.allowPdfColorConvert,signal);
   const pdf=await pdfModule();abortCheck(signal);

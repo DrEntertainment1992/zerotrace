@@ -16,3 +16,6 @@ Unmodified Apache-2.0 library. [Source](https://github.com/mozilla/pdf.js/tree/v
 
 ## pdf-lib 1.17.1
 Unmodified ESM distribution of pdf-lib, MIT. [Source](https://github.com/Hopding/pdf-lib/tree/v1.17.1); [license](vendor/pdf-lib/LICENSE.md). The reference sRGB ICC is generated with LittleCMS via Pillow ImageCms (standard sRGB primaries and transfer).
+
+## SheetJS CE 0.20.3 and fflate 0.8.2
+Unmodified local SheetJS ESM from https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs ([Apache-2.0](vendor/sheetjs/LICENSE), [upstream](https://git.sheetjs.com/sheetjs/sheetjs)). fflate browser ESM from the official npm package fflate@0.8.2 ([MIT](vendor/fflate/LICENSE), [source](https://github.com/101arrowz/fflate/tree/v0.8.2)). Both loaded only from this site.

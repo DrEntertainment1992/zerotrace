@@ -4,6 +4,7 @@ const INF=Number.POSITIVE_INFINITY;
 const utf8=new TextDecoder('utf-8'),ascii=(b,p,n)=>String.fromCharCode(...b.subarray(p,p+n)),dv=b=>new DataView(b.buffer,b.byteOffset,b.byteLength);
 const positive=(w,h)=>{if(!Number.isSafeInteger(w)||!Number.isSafeInteger(h)||w<1||h<1)throw Error('Не удалось определить безопасные размеры изображения');return {width:w,height:h}};
 export function detectBytes(b,name=''){
+ if(/\.csv$/i.test(name))return 'CSV';if(/\.tsv$/i.test(name))return 'TSV';if(/\.json$/i.test(name))return 'JSON';
  const s=ascii(b,0,Math.min(14,b.length));
  if(b.length>=6&&ascii(b,0,5)==='%PDF-')return 'PDF';
  if(b[0]===255&&b[1]===216&&b[2]===255)return 'JPEG';
@@ -19,7 +20,7 @@ export function detectBytes(b,name=''){
   if(brands.some(s=>['heic','heix','hevc','hevx','heis','hevm','hevs','mif1','msf1'].includes(s)))return 'HEIC';
   return 'ISO media';
  }
- if(s.startsWith('PK'))return 'ZIP/Office';
+ if(b[0]===80&&b[1]===75&&((b[2]===3&&b[3]===4)||(b[2]===5&&b[3]===6))){if(/\.xlsx$/i.test(name))return 'XLSX';if(/\.(docx|pptx|xlsm|xlam|ods)$/i.test(name))return 'Office (не поддерживается)';return 'ZIP';}
  const text=utf8.decode(b).replace(/^\uFEFF/,'').trimStart();
  if(/^<\?xml[\s\S]*?\?>\s*(?:<!--[\s\S]*?-->\s*)*<svg(?:\s|>)/i.test(text)||/^<svg(?:\s|>)/i.test(text))return 'SVG';
  return 'Неизвестный';
