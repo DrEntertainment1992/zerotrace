@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {decode,validateInput} from './decode.mjs';
+import {detectFrames} from './frames.mjs?v=0123';
 const expected='85757a52490d1eefe42bded54a0d3626ee75dbf6f7339a82bb3b0a54e72292f5';
 self.onmessage=async({data:{file}})=>{
  try{
@@ -16,6 +17,7 @@ self.onmessage=async({data:{file}})=>{
   if(hash!==expected)throw Error('Проверка CAD-движка не пройдена');
   self.postMessage({status:'Читаем геометрию DWG…'});
   const start=performance.now(),data=await decode(bytes,wasm);
-  self.postMessage({data:{...data,ms:Math.round(performance.now()-start)}},data.groups.map(g=>g.data.buffer));
+  const frames=detectFrames(data.groups,data.bounds);
+  self.postMessage({data:{...data,frames,ms:Math.round(performance.now()-start)}},data.groups.map(g=>g.data.buffer));
  }catch(e){self.postMessage({error:e?.message??'Ошибка DWG'})}
 };
