@@ -19,7 +19,7 @@ test('invalid input and result budget rejected',async()=>{const c=await create()
 process.on('exit',()=>{});test.after(async()=>fs.rm(dir,{recursive:true,force:true}));
 
 import {exportVideo} from '../video-export.mjs';
-import {splitClip,trimClip,locateClip,validateTimeline,outputSize} from '../video-timeline.mjs';
+import {splitClip,trimClip,locateClip,validateTimeline,outputSize,fitPreview} from '../video-timeline.mjs';
 test('video timeline split, move, trim, duration and guards',()=>{
  const clips=[{source:0,start:0,end:1000}];const split=splitClip(clips,400);assert.deepEqual(split.map(c=>[c.start,c.end]),[[0,400],[400,1000]]);
  assert.equal(locateClip(split,450).sourceTime,450);
@@ -52,4 +52,11 @@ test('real WASM Full HD portrait and landscape exports retain native output dime
   assert.equal(detectBytes(r.bytes),'MP4');assert.equal(r.width,width);assert.equal(r.height,height);assert.ok(Math.abs(r.duration-.4)<.15)
  }
  c.FS.unlink('small.mp4');
+});
+test('preview fits portrait and landscape in a phone viewport without cropping',()=>{
+ const portrait=fitPreview(1080,1920,360,195),landscape=fitPreview(1920,1080,360,195);
+ assert.equal(portrait.height,195);assert.ok(Math.abs(portrait.width/portrait.height-9/16)<1e-10);
+ assert.ok(landscape.width<=360);assert.ok(landscape.height<=195);assert.ok(Math.abs(landscape.width/landscape.height-16/9)<1e-10);
+ assert.equal(fitPreview(0,0,360,195),null);
+ assert.deepEqual(fitPreview(1920,1080,960,540),{width:960,height:540})
 });

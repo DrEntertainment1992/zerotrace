@@ -1,9 +1,18 @@
 import {createCapture} from './capture.js?v=0155';
 import {inspectFile,limits} from './formats.js';
-import {VIDEO_MAX_FILES,VIDEO_MAX_CLIPS,VIDEO_MAX_BYTES,MIN_CLIP,timelineDuration,clipDuration,locateClip,splitClip,trimClip,validateTimeline,outputSize,projectLimit} from './video-timeline.mjs?v=0161';
+import {VIDEO_MAX_FILES,VIDEO_MAX_CLIPS,VIDEO_MAX_BYTES,MIN_CLIP,timelineDuration,clipDuration,locateClip,splitClip,trimClip,validateTimeline,outputSize,fitPreview,projectLimit} from './video-timeline.mjs?v=0162';
 const $=id=>document.getElementById(id),capture=createCapture($('capture')),video=$('preview'),policy=limits(),MiB=1024**2;
 let sources=[],clips=[],undo=[],redo=[],current=0,selected=0,play=false,raf=0,seekEpoch=0,loading=false,busy=false,worker=null,workerTimer=null,resultURL=null,resultBlob=null,epoch=0;
 const note=t=>$('status').textContent=t;
+const screen=video.parentElement;
+function fitVideo(){
+ const box=screen.getBoundingClientRect(),fit=fitPreview(video.videoWidth,video.videoHeight,box.width,box.height);
+ video.style.width=fit?fit.width+'px':'100%';video.style.height=fit?fit.height+'px':'100%';
+}
+video.addEventListener('loadedmetadata',fitVideo);
+video.addEventListener('resize',fitVideo);
+if(typeof ResizeObserver==='function')new ResizeObserver(fitVideo).observe(screen);
+window.addEventListener('resize',fitVideo);
 const fmt=t=>String(Math.floor(t/60000)).padStart(2,'0')+':'+(t/1000%60).toFixed(1).padStart(4,'0');
 const offset=i=>timelineDuration(clips.slice(0,i));
 const dims=()=>{const s=sources[clips[0]?.source];return s?outputSize(s.width,s.height,Number($('resolution').value)):null};
@@ -84,7 +93,7 @@ async function seek(time,continuePlay=false){
  try{
   await readyMeta(video,s.url);
   if(seekEpoch!==id)return;
-  video.muted=!!c.mute;video.currentTime=Math.max(0,Math.min(video.duration-.001,p.sourceTime/1000));
+  fitVideo();video.muted=!!c.mute;video.currentTime=Math.max(0,Math.min(video.duration-.001,p.sourceTime/1000));
   if(continuePlay&&play){await video.play();if(id===seekEpoch&&play)raf=requestAnimationFrame(tick)}
  }catch(e){if(id===seekEpoch){stop();note(e.message||'Не удалось воспроизвести видео.')}}
 }

@@ -31,3 +31,11 @@ export function outputSize(width,height,quality=1080){
  if(![720,1080].includes(quality))throw Error("Некорректное качество.");
  const long=quality===1080?1920:1280,k=Math.min(1,long/Math.max(width,height),quality/Math.min(width,height));return {width:Math.max(2,Math.floor(width*k/2)*2),height:Math.max(2,Math.floor(height*k/2)*2)}
 }
+
+// Native video is a replaced element: explicitly size it to the containing
+// box rather than relying on a grid track's intrinsic minimum in WebKit.
+export function fitPreview(width,height,boxWidth,boxHeight){
+ if(![width,height,boxWidth,boxHeight].every(v=>Number.isFinite(v)&&v>0))return null;
+ const scale=Math.min(boxWidth/width,boxHeight/height);
+ return {width:Math.min(boxWidth,width*scale),height:Math.min(boxHeight,height*scale)};
+}

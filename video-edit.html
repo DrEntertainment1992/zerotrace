@@ -3,14 +3,14 @@
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; worker-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>ZeroTrace — Видеоредактор</title><meta name="description" content="Монтаж коротких видео прямо в браузере, без отправки файлов.">
-<link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="stylesheet" href="studio.css?v=009"><link rel="stylesheet" href="capture.css?v=0155"><link rel="stylesheet" href="archive.css?v=016"><link rel="stylesheet" href="video-edit.css?v=0161">
+<link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="stylesheet" href="studio.css?v=009"><link rel="stylesheet" href="capture.css?v=0155"><link rel="stylesheet" href="archive.css?v=016"><link rel="stylesheet" href="video-edit.css?v=0162">
 </head><body class="video-page"><svg xmlns="http://www.w3.org/2000/svg" class="svg-defs" aria-hidden="true"><defs>
 <symbol id="logo" viewBox="0 0 32 32"><path d="M22 4H12L3 16l9 12h10l7-9H17l-5 5-6-8 7-9h9l-7 9h11z" fill="currentColor"/></symbol>
 <symbol id="lock" viewBox="0 0 24 24"><rect x="6" y="11" width="12" height="10" rx="3"/><path d="M9 11V7a3 3 0 1 1 6 0v4"/></symbol>
 </defs></svg>
 <header><a href="./" class="logo"><svg><use href="#logo"/></svg><span>zerotrace<span class="dot">.</span></span></a><a href="privacy.html" class="live">Приватность</a></header>
 <main><section class="studio video-studio">
-<nav class="tool-tabs" aria-label="Инструменты"><a href="convert.html?v=0161">Конвертер</a><a href="merge.html?v=0161">Объединить</a><a href="pdf-edit.html?v=0161">Редактор</a><a href="archive.html?v=0161">Архивы</a><a href="cad.html?v=0161">CAD</a><a href="video-edit.html?v=0161" aria-current="page">Видео</a></nav>
+<nav class="tool-tabs" aria-label="Инструменты"><a href="convert.html?v=0162">Конвертер</a><a href="merge.html?v=0162">Объединить</a><a href="pdf-edit.html?v=0162">Редактор</a><a href="archive.html?v=0162">Архивы</a><a href="cad.html?v=0162">CAD</a><a href="video-edit.html?v=0162" aria-current="page">Видео</a></nav>
 <div class="studio-heading"><h1>Видеоредактор</h1><p>Монтаж прямо на устройстве</p></div>
 <div id="video-open"><label id="pick" for="video-file" class="drop" role="button" tabindex="0" aria-label="Выбрать видео"><div id="stage" class="stage capture-stage" aria-hidden="true"><div class="capture" id="capture"><div class="capture-floor"></div><div class="capture-ring"></div><div class="capture-ring second"></div><div class="capture-tray"><i></i><i></i><i></i></div><div class="capture-plus"><svg viewBox="0 0 48 48"><path d="M24 12v24m-12-12h24"/></svg></div><div class="capture-stack"></div><div class="capture-fx"></div></div></div></label><button id="open" class="submit">Редактировать видео</button></div>
 <input id="video-file" type="file" accept="video/*,.mov,.mp4,.webm" multiple hidden>
@@ -35,5 +35,5 @@
 </section>
 <details class="faq"><summary>Форматы и ограничения</summary><p>Первый монтажный режим: до 4 исходных видео и 12 фрагментов, до 30 секунд результата на телефоне и 60 секунд на ПК. Исходники до 1080p, 60 FPS, 60 секунд каждый, суммарно до 30 МиБ. Экспорт H.264 + AAC, до Full HD (1080p), 30 FPS, без увеличения разрешения исходника, обрезка и монтаж с перекодированием. Разное соотношение сторон вписывается в первый фрагмент с полями. HDR/10-битные материалы пока отклоняются. Предпросмотр зависит от поддержки формата браузером. Файлы не покидают устройство; служебные метаданные не переносятся.</p></details>
 </section></main>
-<footer><span><svg><use href="#lock"/></svg> Файлы остаются на устройстве</span><span class="foot-links"><a href="licenses.html">Лицензии</a><span>v0.16.1</span></span></footer>
-<script type="module" src="video-edit.mjs?v=0161"></script></body></html>
+<footer><span><svg><use href="#lock"/></svg> Файлы остаются на устройстве</span><span class="foot-links"><a href="licenses.html">Лицензии</a><span>v0.16.2</span></span></footer>
+<script type="module" src="video-edit.mjs?v=0162"></script></body></html>
