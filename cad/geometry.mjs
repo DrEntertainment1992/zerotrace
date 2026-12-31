@@ -54,14 +54,15 @@ export function geometry(db,options={}){
  const blocks=new Map((db.tables?.BLOCK_RECORD?.entries??[]).map(b=>[String(b.name).toLowerCase(),b]));
  const layersMap=new Map((db.tables?.LAYER?.entries??[]).map(l=>[l.name,{name:String(l.name).slice(0,240),color:color(l.colorIndex,l.colorIndex===256?l.color:undefined),visible:!l.off&&!l.frozen,index:l.colorIndex}]));
  const all=[...layersMap.values()];if(all.length>1500)throw Error('Слишком много слоёв');
+ const maxVertices=options.maxVertices??MAX_VERTICES,maxText=options.maxText??MAX_TEXT,maxVisits=options.maxVisits??MAX_VISITS,maxPacked=options.maxPackedBytes??MAX_PACKED_BYTES;
  const group=new PackedGeometry(),texts=[],warnings=new Map(),bounds=[Infinity,Infinity,-Infinity,-Infinity];let vertices=0,visits=0,drawn=0,virtualVertices=0,templateBytes=0;
  const templates=[],instances=[],templateCache=new Map(),eligible=new Map();
  function warn(t,count=1){warnings.set(t,(warnings.get(t)||0)+count)}
  function layer(name){name=String(name??'0');if(!layersMap.has(name)){if(all.length>=1500)throw Error('Слишком много слоёв');const l={name:name.slice(0,240),color:aci[7],visible:true,index:7};layersMap.set(name,l);all.push(l)}return layersMap.get(name)}
  function extend(p){if(!pt(p))throw Error('Координаты вне безопасного диапазона');bounds[0]=Math.min(bounds[0],p.x);bounds[1]=Math.min(bounds[1],p.y);bounds[2]=Math.max(bounds[2],p.x);bounds[3]=Math.max(bounds[3],p.y)}
  function path(list,m,l,c,fill=false){
-  if(list.length<2)return false;vertices+=list.length;virtualVertices+=list.length;if(vertices>MAX_VERTICES)throw Error('Чертёж превышает предел геометрии: '+vertices.toLocaleString('ru-RU')+' вершин из '+MAX_VERTICES.toLocaleString('ru-RU'));
-  const key=JSON.stringify([l.name,c,fill]),{chunk:g,start}=group.reserve(key,{layer:l.name,color:c,fill},list.length);let at=start;if(group.bytes+templateBytes>MAX_PACKED_BYTES)throw Error('Превышен бюджет памяти геометрии');
+  if(list.length<2)return false;vertices+=list.length;virtualVertices+=list.length;if(vertices>maxVertices)throw Error('Чертёж превышает предел геометрии: '+vertices.toLocaleString('ru-RU')+' вершин из '+maxVertices.toLocaleString('ru-RU'));
+  const key=JSON.stringify([l.name,c,fill]),{chunk:g,start}=group.reserve(key,{layer:l.name,color:c,fill},list.length);let at=start;if(group.bytes+templateBytes>maxPacked)throw Error('Превышен бюджет памяти геометрии');
   for(const p of list){const q=transform(m,p);extend(q);geometryBoundsInclude(g.bounds,q.x,q.y);g.data[at++]=q.x;g.data[at++]=q.y}g.data[at++]=NaN;g.data[at]=NaN;return true;
  }
  function instance(block,m,l,c){
@@ -75,7 +76,7 @@ export function geometry(db,options={}){
    try{template=geometry(db,{model:block.entities,parentLayer:l.name,parentColor:c,template:true})}catch(err){if(!String(err.message).startsWith('Нет поддерживаемой'))throw err;templateCache.set(key,-1);return false}
    const bytes=template.groups.reduce((n,g)=>n+g.data.buffer.byteLength,0);
    templateBytes+=bytes;vertices+=template.vertices;visits+=template.total;
-   if(templateBytes+group.bytes>MAX_PACKED_BYTES||vertices>MAX_VERTICES||visits>MAX_VISITS)throw Error('Слишком много уникальной геометрии блоков');
+   if(templateBytes+group.bytes>maxPacked||vertices>maxVertices||visits>maxVisits)throw Error('Слишком много уникальной геометрии блоков');
    for(const g of template.groups)layer(g.layer);
    n=templates.length;templateCache.set(key,n);templates.push(template);
   }
@@ -88,7 +89,7 @@ export function geometry(db,options={}){
   return true;
  }
  function walk(e,m=id,parentLayer='0',parentColor=aci[7],depth=0,stack=new Set()){
-  if(++visits>MAX_VISITS)throw Error('Превышен предел раскрытых элементов: '+visits.toLocaleString('ru-RU')+' из '+MAX_VISITS.toLocaleString('ru-RU'));
+  if(++visits>maxVisits)throw Error('Превышен предел раскрытых элементов: '+visits.toLocaleString('ru-RU')+' из '+maxVisits.toLocaleString('ru-RU'));
   if(depth>16)throw Error('Слишком глубокая вложенность блоков');
   if(!e||e.isVisible===false)return;
   const name=String(e.layer||'0'),l=layer(name==='0'&&depth?parentLayer:name),c=e.colorIndex===0?parentColor:e.colorIndex===256||e.colorIndex==null?l.color:color(e.colorIndex,e.color);
@@ -126,7 +127,7 @@ export function geometry(db,options={}){
    if((t==='ATTRIB'||t==='ATTDEF')&&(e.flags&1))return;
    let p=mt?e.insertionPoint:((ha!==0||va!==0)&&ha!==3&&ha!==5&&pt(e.endPoint)?e.endPoint:e.startPoint);
    if(!pt(p)||!number(h)||h<=0||typeof e.text!=='string'){warn(t);return}
-   if(texts.length>=MAX_TEXT)throw Error('Слишком много текстовых объектов');
+   if(texts.length>=maxText)throw Error('Слишком много текстовых объектов');
    const txt=e.text.slice(0,1000).replace(/\\P/g,'\n').replace(/%%d/gi,'°').replace(/%%p/gi,'±').replace(/%%c/gi,'⌀').replace(/\\[a-zA-Z][^;\\\n]{0,80};/g,'').replace(/[{}]/g,'');
    const align=mt?(['left','center','right'][(attachment-1)%3]??'left'):(ha===1||ha===4?'center':ha===2?'right':'left');
    const vertical=mt?(['top','middle','bottom'][Math.floor((attachment-1)/3)]??'top'):(ha===4?'middle':(['baseline','bottom','middle','top'][va]??'baseline'));

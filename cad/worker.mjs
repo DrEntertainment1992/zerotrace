@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import {decode,validateInput} from './decode.mjs?v=01212';
+import {decode,validateInput} from './decode.mjs?v=01213';
 import {isDwgSizeAllowed} from './limits.mjs?v=01212';
 import {detectFrames} from './frames.mjs?v=0123';
 const expected='85757a52490d1eefe42bded54a0d3626ee75dbf6f7339a82bb3b0a54e72292f5';
@@ -19,6 +19,6 @@ self.onmessage=async({data:{file}})=>{
   self.postMessage({status:'Читаем геометрию DWG…'});
   const start=performance.now(),data=await decode(bytes,wasm);
   const frames=detectFrames(data.groups,data.bounds);
-  self.postMessage({data:{...data,frames,ms:Math.round(performance.now()-start)}},[...data.groups,...data.templates.flatMap(t=>t.groups)].map(g=>g.data.buffer));
+  self.postMessage({data:{...data,frames,ms:Math.round(performance.now()-start)}},[...data.groups,...data.templates.flatMap(t=>t.groups),...data.layouts.flatMap(t=>t.groups)].map(g=>g.data.buffer));
  }catch(e){self.postMessage({error:e?.message??'Ошибка DWG'})}
 };

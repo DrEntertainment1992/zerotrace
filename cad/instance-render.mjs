@@ -17,7 +17,7 @@ export function makePaths(groups,ox=0,oy=0){
 }
 const MAX_CACHE=12*1024**2,MAX_DIM=384;
 function paint(ctx,g,path=g.path){ctx.strokeStyle=g.color;if(g.fill){ctx.fillStyle=g.color;ctx.fill(path)}else ctx.stroke(path)}
-function onScreen(b,a){const v=screenBounds(b,a);return v[2]>=-2&&v[3]>=-2&&v[0]<=a.width+2&&v[1]<=a.height+2}
+function onScreen(b,a){const v=screenBounds(b,a);const [x0,y0,x1,y1]=a.clip??[0,0,a.width,a.height];return v[2]>=x0-2&&v[3]>=y0-2&&v[0]<=x1+2&&v[1]<=y1+2}
 export class InstanceRenderer{
  constructor(data){this.templates=data.templates.map(t=>({paths:makePaths(t.groups),bounds:t.bounds}));this.instances=data.instances;this.cache=new Map();this.bytes=0}
  clearCache(){for(const v of this.cache.values()){v.canvas.width=1;v.canvas.height=1}this.cache.clear();this.bytes=0}
@@ -37,7 +37,7 @@ export class InstanceRenderer{
    if(!onScreen(i.bounds,app))continue;
    const t=this.templates[i.template],m=i.m,scale=uniformScale(m);
    if(scale){
-    const raster=this.raster(t,i.template,scale*app.scale*app.dpr,app);
+    const raster=app.disableRaster?null:this.raster(t,i.template,scale*app.scale*app.dpr,app);
     ctx.save();ctx.transform(m[0],m[1],m[2],m[3],m[4]-app.ox,m[5]-app.oy);
     if(raster)ctx.drawImage(raster.canvas,raster.x,raster.y,raster.w,raster.h);
     else{ctx.lineWidth=1/(app.scale*scale);for(const g of t.paths)if(app.visible.get(g.layer)!==false)paint(ctx,g)}

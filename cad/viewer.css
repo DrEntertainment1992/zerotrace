@@ -47,3 +47,24 @@
 
 /* Non-interactive text count. */
 #labels-shown{pointer-events:none;color:#c7e6ff;font:inherit}
+
+/* CAD-style model/layout tabs under the drawing, visible in fullscreen too. */
+.cad-sheet-tabs{position:absolute;bottom:0;left:0;right:0;height:48px;display:flex;align-items:center;gap:4px;padding:4px 8px;overflow-x:auto;overflow-y:hidden;white-space:nowrap;overscroll-behavior-x:contain;touch-action:pan-x;background:#0d1824;border-top:1px solid #405971;scrollbar-width:thin;z-index:4}
+.cad-sheet-tabs button{height:39px;min-width:76px;flex:none;padding:0 12px;color:#b8cce0;background:#243446;border:1px solid #3b5066;border-radius:7px 7px 3px 3px;font-size:13px;font-weight:600;white-space:nowrap}
+.cad-sheet-tabs button[aria-selected=true]{background:#e2f2ff;color:#163f64;border-color:#95ccf7}
+.cad-sheet-tabs button:focus-visible{outline:2px solid #86c8ff;outline-offset:-3px}
+#drawing{height:calc(100% - 192px);bottom:126px}
+.cad-tools{bottom:48px}
+.cad-coordinates{bottom:107px}
+.cad-canvas-wrap{min-height:400px}
+.cad-canvas-wrap.is-expanded{min-height:0}
+@media(max-width:500px){
+ .cad-canvas-wrap{height:58vh;min-height:410px}
+ .cad-sheet-tabs{height:50px;padding:3px 6px}
+ .cad-sheet-tabs button{height:44px;font-size:14px}
+ #drawing{height:calc(100% - 194px);bottom:128px}
+ .cad-tools{bottom:50px}.cad-coordinates{bottom:109px}
+ .cad-canvas-wrap.is-expanded{min-height:0}
+}
+/* The native sheet state must remain visible on small screens. */
+@media(max-width:500px){.cad-sheets span#frame-count{display:inline-block}}

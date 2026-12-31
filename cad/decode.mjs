@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {createModule,LibreDwg} from './vendor/libredwg-web.mjs';
-import {geometry} from './geometry.mjs?v=01212';
+import {geometry} from './geometry.mjs?v=01213';
+import {collectLayouts} from './layouts.mjs?v=01213';
 import {shouldInstance} from './instances.mjs?v=01211';
 const HEADER=/^AC10(?:09|12|14|15|18|21|24|27|32)$/;
 import {isDwgSizeAllowed,validateNativeCounts} from './limits.mjs?v=01212';
@@ -24,5 +25,6 @@ export async function decode(bytes,wasm){
  let db;
  try{validateNativeCounts(n,objects);db=lib.convert(r.data)}finally{lib.dwg_free(r.data)}
  const data=geometry(db,{instanced:shouldInstance(db)});
- return {...data,version,decodeWarning:r.error||0,nativeEntities:n,nativeObjects:objects};
+ const layouts=collectLayouts(db,data);
+ return {...data,layouts,version,decodeWarning:r.error||0,nativeEntities:n,nativeObjects:objects};
 }

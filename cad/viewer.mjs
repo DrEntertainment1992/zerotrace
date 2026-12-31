@@ -1,16 +1,17 @@
-import {makePaths,InstanceRenderer} from './instance-render.mjs?v=01211';
+import {viewportCamera} from './layouts.mjs?v=01213';
+import {makePaths,InstanceRenderer} from './instance-render.mjs?v=01213';
 import {isDwgSizeAllowed} from './limits.mjs?v=01212';
 import {labelLayout,LABEL_REFERENCE_PX,sheetLabels} from './labels.mjs?v=0127';
 import {relativePoint,screenBounds,fitCamera,initialRegion,hitRegion,dragRegion,regionBounds} from './camera.mjs?v=0124';
 // Local, read-only top-view camera. Original input is never edited or uploaded.
 const $=id=>document.getElementById(id);
-const app={rotation:0,fitLocked:true,regDrag:null,editIndex:-1,editPrevious:-1,frames:[],selectedFrame:-1,regionMode:false,selection:null,expanded:false,worker:null,file:null,data:null,generation:0,timer:null,paths:[],instanceRenderer:null,visible:new Map(),scale:1,fitScale:1,cx:0,cy:0,ox:0,oy:0,width:1,height:1,dpr:1,raf:0};
+const app={rotation:0,fitLocked:true,regDrag:null,editIndex:-1,editPrevious:-1,frames:[],layouts:[],selectedLayout:-1,selectedFrame:-1,regionMode:false,selection:null,expanded:false,worker:null,file:null,data:null,generation:0,timer:null,paths:[],instanceRenderer:null,visible:new Map(),scale:1,fitScale:1,cx:0,cy:0,ox:0,oy:0,width:1,height:1,dpr:1,raf:0};
 const c=$('drawing'),ctx=c.getContext('2d',{alpha:false}),touches=new Map();
 function status(text,error=false){$('status').textContent=text;$('status').classList.toggle('cad-error',error)}
 function finishWorker(){app.worker?.terminate();app.worker=null;clearTimeout(app.timer);app.timer=null;$('idle').classList.remove('loading');$('cancel').hidden=true}
 function clear(){
  if(app.expanded)expand(false);
- app.generation++;finishWorker();app.frames=[];app.selectedFrame=-1;app.rotation=0;app.fitLocked=true;setRegion(false);app.file=null;app.data=null;app.paths=[];app.instanceRenderer?.clearCache();app.instanceRenderer=null;app.visible.clear();touches.clear();$('workspace').hidden=true;$('idle').hidden=false;$('pick-text').textContent='+ Открыть DWG';$('layers').replaceChildren();$('warning-list').replaceChildren();
+ app.generation++;finishWorker();app.frames=[];app.layouts=[];app.selectedLayout=-1;app.selectedFrame=-1;app.rotation=0;app.fitLocked=true;setRegion(false);app.file=null;app.data=null;app.paths=[];app.instanceRenderer?.clearCache();app.instanceRenderer=null;app.visible.clear();touches.clear();$('workspace').hidden=true;$('idle').hidden=false;$('pick-text').textContent='+ Открыть DWG';$('layers').replaceChildren();$('warning-list').replaceChildren();
  $('filename').textContent='';$('facts').textContent='';$('labels-list').replaceChildren();$('label-search').value='';status('Бета · до 10 МиБ на любом устройстве · только доверенные файлы');
 }
 function resize(){
@@ -29,7 +30,7 @@ function resize(){
  schedule();
 }
 function fitValue(){return fitCamera(viewBounds(),app).scale}
-function viewBounds(){return app.frames[app.selectedFrame]?.bounds??app.data.bounds}
+function viewBounds(){return app.layouts[app.selectedLayout]?.bounds??app.frames[app.selectedFrame]?.bounds??app.data.bounds}
 function fit(){
  if(!app.data)return;
  const f=fitCamera(viewBounds(),app);app.fitScale=app.scale=f.scale;app.cx=f.cx;app.cy=f.cy;app.fitLocked=true;schedule()
@@ -49,18 +50,24 @@ function draw(){
  ctx.save();
  const frame=app.frames[app.selectedFrame];
  if(frame){const [x0,y0,x1,y1]=screenBounds(frame.bounds,app);ctx.beginPath();ctx.rect(x0-.75,y0-.75,x1-x0+1.5,y1-y0+1.5);ctx.clip()}
- ctx.save();ctx.translate(w/2+cx,h/2+cy);ctx.rotate(app.rotation*Math.PI/2);ctx.scale(s,-s);
- ctx.lineWidth=1/s;ctx.lineJoin='round';ctx.lineCap='round';
- app.instanceRenderer?.draw(ctx,app);
- for(const g of app.paths){if(app.visible.get(g.layer)===false)continue;if(g.bounds){const b=screenBounds(g.bounds,app);if(b[2]<-2||b[3]<-2||b[0]>w+2||b[1]>h+2)continue}ctx.strokeStyle=g.color;if(g.fill){ctx.fillStyle=g.color;ctx.fill(g.path)}else ctx.stroke(g.path)}
+ const paper=app.layouts[app.selectedLayout];
+ let count=0;
+ if(paper){
+  for(const v of paper.viewports){
+   const view=viewportCamera(v,app,app.modelOrigin);if(!view)continue;
+   const [x0,y0,x1,y1]=view.clip;
+   if(x1<0||y1<0||x0>w||y0>h)continue;
+   ctx.save();ctx.beginPath();ctx.rect(x0,y0,x1-x0,y1-y0);ctx.clip();
+   const visible=new Map(app.visible);for(const l of v.frozen)visible.set(l,false);view.visible=visible;
+   // Frozen-layer sets vary per viewport; vector rendering avoids sharing stale raster tiles.
+   view.disableRaster=v.frozen.length>0;
+   count+=drawScene(app.paths,app.instanceRenderer,app.data.texts,view);
+   ctx.restore();ctx.strokeStyle='#7898b66d';ctx.lineWidth=1;ctx.strokeRect(x0,y0,x1-x0,y1-y0);
+  }
+  count+=drawScene(paper.paths,null,paper.texts,app);
+ }else count=drawScene(app.paths,app.instanceRenderer,currentLabels(),app);
  ctx.restore();
- const layout=labelLayout(currentLabels(),app,(line,size)=>{ctx.font=size+'px system-ui, sans-serif';ctx.textAlign='left';ctx.textBaseline='alphabetic';const m=ctx.measureText(line);return {width:m.width,ascent:m.actualBoundingBoxAscent||size*.8,descent:m.actualBoundingBoxDescent||0}});
- for(const a of layout.items){const {t,x,y,size,lines,angle,align,dy,widthFactor,lineHeight}=a,ratio=size/LABEL_REFERENCE_PX;
-  ctx.save();ctx.translate(x,y);ctx.rotate(angle);ctx.scale(widthFactor*ratio,ratio);ctx.fillStyle=t.color;ctx.font=LABEL_REFERENCE_PX+'px system-ui, sans-serif';ctx.textAlign=align;ctx.textBaseline='alphabetic';
-  for(let i=0;i<lines.length;i++)ctx.fillText(lines[i],0,dy/ratio+i*LABEL_REFERENCE_PX*lineHeight);ctx.restore();
- }
- ctx.restore();
- $('labels-shown').textContent='Текст '+layout.items.length;
+ $('labels-shown').textContent='Текст '+count;
  if(app.regionMode&&app.selection){
   const [x,y,x1,y1]=app.selection,rw=x1-x,rh=y1-y;
   ctx.fillStyle='#07111caa';ctx.fillRect(0,0,w,y);ctx.fillRect(0,y1,w,h-y1);ctx.fillRect(0,y,x,rh);ctx.fillRect(x1,y,w-x1,rh);
@@ -71,13 +78,35 @@ function draw(){
  }
  $('zoom-label').textContent=Math.round(s/app.fitScale*100)+'%';
 }
+function drawScene(paths,instances,labels,view){
+ const {width:w,height:h,scale:s,cx,cy}=view;
+ const [left,top,right,bottom]=view.clip??[0,0,w,h];
+ ctx.save();ctx.translate(w/2+cx,h/2+cy);ctx.rotate(view.rotation*Math.PI/2);ctx.scale(s,-s);
+ ctx.lineWidth=1/s;ctx.lineJoin='round';ctx.lineCap='round';
+ instances?.draw(ctx,view);
+ for(const g of paths){if(view.visible.get(g.layer)===false)continue;if(g.bounds){const b=screenBounds(g.bounds,view);if(b[2]<left-2||b[3]<top-2||b[0]>right+2||b[1]>bottom+2)continue}ctx.strokeStyle=g.color;if(g.fill){ctx.fillStyle=g.color;ctx.fill(g.path)}else ctx.stroke(g.path)}
+ ctx.restore();
+ const layout=labelLayout(labels,view,(line,size)=>{ctx.font=size+'px system-ui, sans-serif';ctx.textAlign='left';ctx.textBaseline='alphabetic';const m=ctx.measureText(line);return {width:m.width,ascent:m.actualBoundingBoxAscent||size*.8,descent:m.actualBoundingBoxDescent||0}});
+ let count=0;
+ for(const a of layout.items){if(a.box[2]<left||a.box[3]<top||a.box[0]>right||a.box[1]>bottom)continue;count++;const {t,x,y,size,lines,angle,align,dy,widthFactor,lineHeight}=a,ratio=size/LABEL_REFERENCE_PX;
+  ctx.save();ctx.translate(x,y);ctx.rotate(angle);ctx.scale(widthFactor*ratio,ratio);ctx.fillStyle=t.color;ctx.font=LABEL_REFERENCE_PX+'px system-ui, sans-serif';ctx.textAlign=align;ctx.textBaseline='alphabetic';
+  for(let i=0;i<lines.length;i++)ctx.fillText(lines[i],0,dy/ratio+i*LABEL_REFERENCE_PX*lineHeight);ctx.restore();
+ }
+
+ return count;
+}
 function zoom(f,x=app.width/2,y=app.height/2){
  if(!app.data||app.regionMode)return;
  app.fitLocked=false;const old=app.scale,next=Math.max(app.fitScale*.05,Math.min(app.fitScale*1000,old*f));
  app.cx=x-app.width/2-(x-app.width/2-app.cx)*next/old;app.cy=y-app.height/2-(y-app.height/2-app.cy)*next/old;app.scale=next;schedule();
 }
 function ready(data){
- app.data=data;app.frames=data.frames??[];app.selectedFrame=-1;renderFrames();const [x0,y0,x1,y1]=data.bounds;app.ox=(x0+x1)/2;app.oy=(y0+y1)/2;
+ app.data=data;app.frames=data.frames??[];app.selectedFrame=-1;app.selectedLayout=-1;
+ const [x0,y0,x1,y1]=data.bounds;app.ox=(x0+x1)/2;app.oy=(y0+y1)/2;app.modelOrigin={ox:app.ox,oy:app.oy};
+ app.layouts=(data.layouts??[]).map(l=>{
+  const [a,b,c,d]=l.bounds,ox=(a+c)/2,oy=(b+d)/2;
+  const paths=makePaths(l.groups,ox,oy);return {...l,groups:[],paths,ox,oy};
+ });data.layouts=[];renderFrames();
  app.paths=makePaths(data.groups,app.ox,app.oy);
  app.instanceRenderer=data.instances?.length?new InstanceRenderer(data):null;
  app.visible=new Map(data.layers.map(l=>[l.name,l.visible]));
@@ -103,7 +132,7 @@ async function open(file){
   const header=new TextDecoder().decode(await file.slice(0,6).arrayBuffer());
   if(token!==app.generation)return;
   if(!/^AC10(?:09|12|14|15|18|21|24|27|32)$/.test(header))throw Error('Это не поддерживаемый DWG');
-  const worker=new Worker(new URL('./worker.mjs?v=01212',import.meta.url),{type:'module'});app.worker=worker;
+  const worker=new Worker(new URL('./worker.mjs?v=01213',import.meta.url),{type:'module'});app.worker=worker;
   app.timer=setTimeout(()=>{if(token===app.generation){clear();status('Превышено время обработки. Попробуйте меньший чертёж.',true)}},30000);
   worker.onmessage=({data:r})=>{if(token!==app.generation)return;if(r.status){status(r.status);return}finishWorker();if(r.error){clear();status(r.error,true);return}try{ready(r.data)}catch(e){clear();status('Не удалось отрисовать чертёж: '+e.message,true)}};
   worker.onerror=()=>{if(token===app.generation){clear();status('Не удалось запустить CAD-движок. Попробуйте другой браузер.',true)}};
@@ -113,7 +142,7 @@ async function open(file){
 function currentLabels(){return app.data?sheetLabels(app.data.texts,app.frames[app.selectedFrame]?.bounds,app.visible):[]}
 function renderLabelList(){
  const root=$('labels-list');root.replaceChildren();if(!app.data)return;
- const q=$('label-search').value.trim().toLocaleLowerCase('ru'), matches=app.data.texts.filter(t=>!q||t.text.toLocaleLowerCase('ru').includes(q));
+ const q=$('label-search').value.trim().toLocaleLowerCase('ru'), matches=(app.layouts[app.selectedLayout]?.texts??app.data.texts).filter(t=>!q||t.text.toLocaleLowerCase('ru').includes(q));
  for(const t of matches.slice(0,100)){
   const b=document.createElement('button');b.type='button';b.className='cad-label-row';b.textContent=t.text;
   b.onclick=()=>{if(!app.data)return;const checkbox=[...$('layers').querySelectorAll('input')].find((c,i)=>app.data.layers[i]?.name===t.layer);if(checkbox){checkbox.checked=true;app.visible.set(t.layer,true);app.instanceRenderer?.clearCache()}app.selectedFrame=-1;renderFrames();app.fitScale=fitValue();app.scale=Math.max(app.fitScale*.05,Math.min(app.fitScale*1000,Math.max(app.fitScale,20/t.h)));const p=relativePoint(t.x,t.y,app.ox,app.oy,app.rotation);app.cx=-p.x*app.scale-app.width*.22;app.cy=-p.y*app.scale;app.fitLocked=false;schedule();$('viewport').scrollIntoView({block:'center'})};
@@ -122,18 +151,42 @@ function renderLabelList(){
  $('label-results').textContent=matches.length>100?'Показано 100 из '+matches.length:matches.length+' подписей';
 }
 function renderFrames(){
- const select=$('frame-select');select.replaceChildren();
- const all=document.createElement('option');all.value='-1';all.textContent='Весь чертёж';select.append(all);
- for(let i=0;i<app.frames.length;i++){const f=app.frames[i],o=document.createElement('option');o.value=String(i);o.textContent=f.name+(f.kind==='probable'?' · предп.':'');select.append(o)}
- select.value=String(app.selectedFrame);if(!app.regionMode)$('region').textContent=app.selectedFrame>=0?'Рамка':'Область';$('frame-count').textContent=app.frames.length?'Рамок: '+app.frames.length:'Рамки не найдены';
+ const tabs=$('sheet-tabs');tabs.replaceChildren();
+ function add(name,frame,layout,title=name){
+  const button=document.createElement('button');button.type='button';button.setAttribute('role','tab');button.textContent=name;button.title=title;
+  const active=app.selectedFrame===frame&&app.selectedLayout===layout;button.setAttribute('aria-selected',String(active));button.tabIndex=active?0:-1;
+  button.onclick=()=>selectSheet(frame,layout);tabs.append(button);
+ }
+ add('Модель',-1,-1,'Всё пространство модели');
+ for(let i=0;i<app.frames.length;i++){const f=app.frames[i];add(f.name+(f.kind==='probable'?' · предп.':''),i,-1,f.name+(f.kind==='probable'?' · предположительная рамка':' · рамка модели'))}
+ for(let i=0;i<app.layouts.length;i++){const l=app.layouts[i];add(/^Layout\d+$/i.test(l.name)?'Лист '+l.name.match(/\d+/)[0]+' · DWG':l.name,-1,i,l.name+' · лист DWG')}
+ const paper=app.layouts[app.selectedLayout];$('region').hidden=!!paper;$('frame-count').textContent=paper?paper.empty?'Пустой лист':paper.warnings.length?'Неполный лист · бета':'Лист DWG · бета':app.frames.length?'Рамок: '+app.frames.length:'Рамки не найдены';
+ $('view-description').textContent=paper?paper.name:app.frames[app.selectedFrame]?.name??'Модель · вид сверху';
+ if(!app.regionMode)$('region').textContent=app.selectedFrame>=0?'Рамка':'Область';
+ requestAnimationFrame(()=>{const active=tabs.querySelector('[aria-selected=true]');if(active&&(active.offsetLeft<tabs.scrollLeft||active.offsetLeft+active.offsetWidth>tabs.scrollLeft+tabs.clientWidth))tabs.scrollLeft=active.offsetLeft-8});
 }
+function selectSheet(frame,layout){
+ if(!app.data)return;
+ app.selectedFrame=frame;app.selectedLayout=layout;const paper=app.layouts[layout];
+ app.ox=paper?.ox??app.modelOrigin.ox;app.oy=paper?.oy??app.modelOrigin.oy;
+ setRegion(false);renderFrames();$('label-count').textContent='· '+(paper?.texts??app.data.texts).length;renderLabelList();
+ if(paper)status(paper.empty?'Лист DWG пуст':paper.warnings.length?'Лист открыт не полностью: '+paper.warnings[0]:'Лист DWG открыт · локально');
+ else status(app.data.warnings.length||app.data.decodeWarning?'Чертёж открыт · некоторые элементы не отображаются':'Чертёж открыт · локально');
+ fit();
+}
+$('sheet-tabs').onkeydown=e=>{
+ if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
+ const buttons=[...$('sheet-tabs').querySelectorAll('button')],i=buttons.indexOf(document.activeElement);
+ if(i<0)return;e.preventDefault();const n=e.key==='Home'?0:e.key==='End'?buttons.length-1:(i+(e.key==='ArrowRight'?1:-1)+buttons.length)%buttons.length;
+ buttons[n].click();$('sheet-tabs').children[n]?.focus({preventScroll:true});
+};
 function setRegion(on){
  app.regionMode=on;app.selection=null;app.regDrag=null;touches.clear();
  $('region').setAttribute('aria-pressed',String(on));$('region').textContent=on?'Отмена':(app.selectedFrame>=0?'Рамка':'Область');
  $('region-apply').hidden=!on;$('region-hint').hidden=!on;c.classList.toggle('region-select',on);schedule()
 }
 function beginRegion(){
- if(!app.data)return;
+ if(!app.data||app.selectedLayout>=0)return;
  app.editPrevious=app.selectedFrame;app.editIndex=app.selectedFrame;
  const current=app.frames[app.selectedFrame]?.bounds;
  if(current){app.selectedFrame=-1;renderFrames();fit()}
@@ -151,7 +204,6 @@ function applyRegion(){
  }else if(app.frames.length<50){app.frames.push({name:'Область '+(app.frames.filter(v=>v.name.startsWith('Область')).length+1),bounds,kind:'manual'});app.selectedFrame=app.frames.length-1}
  setRegion(false);renderFrames();fit()
 }
-$('frame-select').onchange=()=>{app.selectedFrame=Number($('frame-select').value);setRegion(false);renderFrames();fit()};
 $('region').onclick=()=>app.regionMode?cancelRegion():beginRegion();
 $('region-apply').onclick=applyRegion;
 $('rotate').onclick=rotate;
