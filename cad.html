@@ -11,10 +11,10 @@
 </defs></svg>
 <header><a href="./" class="logo"><svg><use href="#logo"/></svg><span>zerotrace<span class="dot">.</span></span></a><a href="privacy.html" class="live">Приватность</a></header>
 <main><section class="studio cad-studio">
-<nav class="tool-tabs cad-tabs" aria-label="Инструменты"><a href="convert.html?v=012">Конвертер</a><a href="archive.html?v=012">Архивы</a><a href="cad.html?v=012" aria-current="page">CAD</a></nav>
-<div class="studio-heading"><h1>Чертежи</h1><p>DWG · 2D · обработка на вашем устройстве</p></div>
+<nav class="tool-tabs cad-tabs" aria-label="Инструменты"><a href="convert.html?v=012">Конвертер</a><a href="archive.html?v=012">Архивы</a><a href="cad.html?v=0121" aria-current="page">CAD</a></nav>
+<div class="studio-heading"><h1>Чертежи</h1><p>DWG · 2D · выберите чертёж из «Файлов»</p></div>
 <div class="cad-idle" id="idle" aria-hidden="true"><div class="cad-blueprint"><svg viewBox="0 0 120 90"><path d="M12 12h96v66H12z M44 12v66 M44 47h64 M12 56h32 M70 47v31 M18 18h20v30H18z M76 52h26v20H76z M6 6h108v78H6z" stroke-width="1.5"/><path d="M12 5h96M5 12v66" stroke-dasharray="3 3"/></svg><span>DWG</span></div></div>
-<label id="pick" for="dwg-file" class="submit archive-pick" role="button" tabindex="0" aria-label="Открыть DWG"><span id="pick-text">+ Открыть DWG</span></label><input id="dwg-file" type="file" accept=".dwg,application/acad,application/x-acad" hidden>
+<label id="pick" for="dwg-file" class="submit archive-pick" role="button" tabindex="0" aria-label="Открыть DWG"><span id="pick-text">+ Открыть DWG</span></label><input id="dwg-file" type="file" hidden>
 <div class="cad-status"><p id="status" role="status">Бета · до 10 МиБ (на телефонах до 5 МиБ) · только файлы из доверенного источника</p><button class="secondary" id="cancel" hidden>Отмена</button></div>
 <section id="workspace" hidden>
 <div class="cad-file"><strong id="filename"></strong><button class="secondary" id="close">Закрыть</button></div>
@@ -30,5 +30,5 @@
 </section>
 <details class="faq"><summary>Форматы и безопасность</summary><p>Бета-версия читает геометрию модели DWG в отдельном рабочем потоке. На iPhone лимит 5 МиБ, на ПК 10 МиБ, максимум 250 000 вершин. Без загрузки файлов на сервер или сетевых шрифтов. Ограничения на память и время не гарантируют отсутствие ошибок стороннего декодера. Открывайте только доверенные чертежи. Не поддерживаются листы, 3D-тела, внешние ссылки и точное оформление. <a href="cad/vendor/SOURCE.md">Исходники и лицензия CAD (GPL-3.0)</a>.</p></details>
 </section></main>
-<footer><span><svg><use href="#lock"/></svg> Файлы остаются на устройстве</span><span class="foot-links"><a href="licenses.html">Лицензии</a><span>v0.12 · beta</span></span></footer>
+<footer><span><svg><use href="#lock"/></svg> Файлы остаются на устройстве</span><span class="foot-links"><a href="licenses.html">Лицензии</a><span>v0.12.1 · beta</span></span></footer>
 <script type="module" src="cad/viewer.mjs?v=012"></script></body></html>
