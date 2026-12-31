@@ -1,0 +1,21 @@
+.tool-tabs{display:flex;width:min(100%,300px);margin:0 auto 24px;padding:4px;gap:4px;background:#d9e8f74f;border:1px solid #a9c5e068;border-radius:13px;font-size:14px;color:#527191}
+.tool-tabs a{flex:1;padding:10px 12px;border-radius:10px;font-weight:600;line-height:20px;text-align:center}
+.tool-tabs a[aria-current=page]{background:#ffffffd9;color:#2269cb;box-shadow:0 2px 6px #173f6410}
+.archive-studio{width:min(100%,570px)}
+.archive-art{height:220px;position:relative;display:grid;place-items:center;isolation:isolate;perspective:700px}
+.archive-halo{position:absolute;width:270px;height:176px;background:radial-gradient(ellipse,#80c4ff7a 0%,transparent 72%);filter:blur(16px);z-index:-1}
+.folder-back,.folder-front{position:absolute;width:172px;height:114px;border-radius:18px;border:1px solid #fff9;box-shadow:0 16px 30px #126eb128,inset 0 1px 3px #fff;background:linear-gradient(145deg,#fff9,#9ed4ffb0,#619fd8a1)}
+.folder-back{transform:translateY(12px) rotate(-6deg)}
+.folder-back:before{content:"";position:absolute;left:8px;top:-16px;width:70px;height:25px;border:1px solid #fff9;border-bottom:0;border-radius:15px 15px 0 0;background:#b8ddf5}
+.archive-sheet{position:absolute;width:88px;height:110px;border:1px solid #fff9;border-radius:14px;background:linear-gradient(145deg,#fafdffdd,#c8e7ff);color:#367fc0;display:grid;place-content:center;justify-items:center;gap:5px;transform:translate(9px,-28px) rotate(9deg);box-shadow:0 10px 25px #126eb128}
+.archive-sheet svg{width:35px;height:35px}.archive-sheet b{font-size:13px;letter-spacing:.13em}
+.folder-front{display:grid;place-items:center;transform:translateY(35px) rotateX(-20deg) rotate(3deg);height:85px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);color:#367fc0;background:linear-gradient(145deg,#e9f8ff90,#79bdeda0,#8dc9f4b9)}
+.folder-front svg{width:35px;height:35px;opacity:.5}
+.archive-pick{cursor:pointer;margin-top:12px}.archive-pick:focus-visible{outline:2px solid #2478cf;outline-offset:3px}.archive-pick.over{outline:2px dashed #2478cf;outline-offset:5px}
+.archive-message{min-height:20px;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+#browser{text-align:left;margin-top:20px}.archive-head,.preview-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}.archive-head>div,.preview-head>div{min-width:0;flex:1;overflow-wrap:anywhere}.archive-head strong{font-size:19px}.archive-head p,.preview-head p{margin:4px 0;color:var(--muted);font-size:12px}.archive-head .secondary,.preview-head .secondary{min-height:44px;padding:8px 12px}
+.breadcrumbs{display:flex;flex-wrap:wrap;gap:3px;align-items:center;margin:15px 0 6px}.breadcrumbs button{border:0;background:transparent;color:#2269cb;font-size:13px;min-height:44px;padding:8px;overflow-wrap:anywhere;max-width:100%}.breadcrumbs span{color:#8190a5}
+.archive-list{background:#ffffff75;border:1px solid #aac5e06b;border-radius:16px;padding:4px 12px}
+.entry{display:flex;width:100%;align-items:center;gap:13px;text-align:left;background:none;border:0;border-bottom:1px solid #acbfd54f;padding:12px 3px;min-height:58px}.entry:last-child{border-bottom:0}.entry:hover,.entry:active{background:#dfedfc80}.entry>svg{flex:none;color:#4e91cc}.entry>svg:last-child{width:16px;color:#798ca5}.entry-info{flex:1;min-width:0}.entry-info strong{display:block;font-size:14px;overflow-wrap:anywhere}.entry-info small{color:var(--muted);font-size:12px}.empty-folder{padding:10px;color:var(--muted);font-size:13px}
+.preview-panel{margin-top:16px;padding:16px;background:#ffffffa8;border:1px solid #b0cbe1;border-radius:16px}.preview-panel h2{font-size:17px;margin:0}.preview-panel #preview-status{font-size:12px;color:var(--muted)}.preview-panel img{display:block;max-width:100%;max-height:420px;object-fit:contain;margin:0 auto;border-radius:10px}.preview-panel pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto;background:#edf5fb;padding:12px;border-radius:10px;font-size:13px}.preview-actions{display:grid;gap:8px;margin-top:14px}.preview-panel .hint{margin:12px 0 0}
+@media(max-width:540px){.tool-tabs{margin-bottom:20px}.archive-art{height:180px}.archive-list{padding:4px 10px}.archive-studio{margin-top:0}.preview-panel{padding:12px}}

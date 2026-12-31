@@ -11,7 +11,7 @@ function nameOf(bytes,flags){
  if(!name||name.length>240||/[\\:\x00-\x1f\x7f]/.test(name)||name.startsWith('/')||name.split('/').some((x,i,a)=>x==='..'||x==='.'||(!x&&i!==a.length-1)))fail('небезопасный путь');
  return name;
 }
-export function unpackZip(bytes,{limit=ZIP_LIMIT,maxEntries=ZIP_ENTRIES}={}){
+export function openZip(bytes,{limit=ZIP_LIMIT,maxEntries=ZIP_ENTRIES}={}){
  const b=bytes instanceof Uint8Array?bytes:new Uint8Array(bytes),d=new DataView(b.buffer,b.byteOffset,b.byteLength);
  const u16=p=>d.getUint16(p,true),u32=p=>d.getUint32(p,true);
  let e=-1;for(let p=b.length-22;p>=Math.max(0,b.length-65557);p--)if(u32(p)===0x06054b50&&p+22+u16(p+20)===b.length){e=p;break}
@@ -31,12 +31,13 @@ export function unpackZip(bytes,{limit=ZIP_LIMIT,maxEntries=ZIP_ENTRIES}={}){
   if(!(flags&8)&&(u32(local+14)!==crc||u32(local+18)!==compressed||u32(local+22)!==size))fail('несогласованные размеры');
   if(method===0&&compressed!==size)fail('некорректный размер');
   total+=size;if(size>limit||total>limit)fail('распакованный объём превышает предел');
+  if(name.endsWith("/")&&size)fail("каталог содержит данные");
   records.push({name,method,crc,size,compressed,start,local});p=end;
  }
  if(p!==e)fail('лишние записи каталога');
  const sorted=[...records].sort((a,b)=>a.local-b.local);for(let i=1;i<sorted.length;i++)if(sorted[i-1].start+sorted[i-1].compressed>sorted[i].local)fail('перекрывающиеся записи');
- const out=[];
- for(const r of records){
+ function extract(index){
+  const r=records[index];if(!Number.isInteger(index)||!r)fail("запись не найдена");
   let data;
   if(r.method===0)data=b.slice(r.start,r.start+r.compressed);
   else{
@@ -47,7 +48,15 @@ export function unpackZip(bytes,{limit=ZIP_LIMIT,maxEntries=ZIP_ENTRIES}={}){
    if(!ended||used!==r.size)fail('неполный поток DEFLATE');
   }
   if(crc32(data)!==r.crc)fail('контрольная сумма CRC32 не совпадает');
-  if(r.name.endsWith('/')){if(data.length)fail('каталог содержит данные')}else out.push({name:r.name,bytes:data});
+  return data;
+ }
+ return {entries:records.map((r,index)=>({index,name:r.name,size:r.size,compressed:r.compressed,directory:r.name.endsWith('/')})),extract};
+}
+export function unpackZip(bytes,options){
+ const archive=openZip(bytes,options),out=[];
+ for(const entry of archive.entries){
+  const data=archive.extract(entry.index);
+  if(!entry.directory)out.push({name:entry.name,bytes:data});
  }
  return out;
 }
