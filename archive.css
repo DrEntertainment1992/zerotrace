@@ -27,3 +27,7 @@
 /* Four primary tools, equal touch targets without horizontal page overflow. */
 .tool-tabs,.cad-tabs{width:min(100%,470px);gap:3px}.tool-tabs a{min-width:0;flex:1 1 auto;padding:10px 7px;white-space:nowrap}
 @media(max-width:540px){.tool-tabs,.cad-tabs{gap:2px;padding:3px;font-size:clamp(11px,3.3vw,14px)}.tool-tabs a{padding:10px 4px;line-height:20px}}
+
+/* Five tool tabs: keep readable labels even on narrow devices. */
+.tool-tabs,.cad-tabs{width:min(100%,560px)}
+@media(max-width:540px){.tool-tabs,.cad-tabs{font-size:clamp(10px,2.9vw,13px)}.tool-tabs a{padding:10px 3px}}

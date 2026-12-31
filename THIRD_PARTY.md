@@ -29,3 +29,5 @@ Recover the original binary by concatenating `core.wasm.gz.part0`, `part1`, `par
 
 ## CAD DWG beta
 @mlightcad/libredwg-web 0.10.4, GPL-3.0. Exact corresponding source and reproducible limited-memory WASM modification: [cad/vendor/SOURCE.md](cad/vendor/SOURCE.md). Only loaded from the CAD view. Commercial distribution obligations apply; no claim of complete DWG compatibility or independent security audit.
+
+- PDF editor: @pdf-lib/fontkit 1.1.1 (MIT) from npm, DejaVu Sans subset (Bitstream Vera terms). See [source and licenses](vendor/pdf-editor/SOURCE.md).

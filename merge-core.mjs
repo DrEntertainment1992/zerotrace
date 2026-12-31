@@ -17,7 +17,7 @@ export function mergeImageInfo(bytes,type,policy){
  }
  return info;
 }
-function assertStaticPDF(pdf){
+export function assertStaticPDF(pdf){
  const c=pdf.catalog,ctx=pdf.context;
  if(c.has(name('OCProperties')))throw Error('PDF со слоями: объединение без изменения видимости пока не поддерживается');
  const form=ctx.lookup(c.get(name('AcroForm')));if(form instanceof PDFDict){const fields=ctx.lookup(form.get(name('Fields')));if(form.has(name('XFA'))||!(fields instanceof PDFArray)||fields.size())throw Error('PDF с формами или подписями пока не поддерживается')}
