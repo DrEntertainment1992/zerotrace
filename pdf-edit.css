@@ -5,3 +5,5 @@
 @media(max-width:540px){.pdf-edit-page main{padding-inline:10px}.pdf-studio .studio-heading{margin-bottom:10px}.pdf-toolbar{gap:4px}.pdf-toolbar .tool{padding:6px;font-size:13px}.pdf-pagebar{gap:3px}.pdf-pagebar .tool{padding:5px;min-width:42px}.page-select{gap:2px}.pdf-viewport{height:52svh;min-height:280px}.pdf-options{padding:8px}.pdf-inline{gap:7px}.pdf-studio .stage{height:185px}}
 
 .pdf-edit-page main{grid-template-columns:minmax(0,1fr)}.pdf-studio,.pdf-viewport{min-width:0;max-width:100%}.pdf-studio .tool-tabs{min-width:0;max-width:100%}.pdf-studio .pdf-toolbar{min-width:0}.pdf-toolbar .tool:nth-child(-n+3){min-width:0}
+
+.photo-pick{display:flex;align-items:center;justify-content:center;max-width:330px;margin:12px auto 0;cursor:pointer}.photo-pick:focus-visible{outline:2px solid #2478cf}.photo-pick[aria-disabled=true]{opacity:.5;pointer-events:none}#photo-options label{justify-content:space-between}#photo-options select{max-width:100%}
