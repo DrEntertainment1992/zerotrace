@@ -1,7 +1,7 @@
-import {createArchiveMotion} from './archive-motion.js?v=0131';
+import {createCapture} from './capture.js?v=0155';
 const $=id=>document.getElementById(id);
 const MiB=1024**2, maxFile=30*MiB;
-const motion=createArchiveMotion(document.querySelector('.archive-art'));
+const capture=createCapture($('capture'));
 const svgNS='http://www.w3.org/2000/svg';
 function icon(id){const s=document.createElementNS(svgNS,'svg'),u=document.createElementNS(svgNS,'use');u.setAttribute('href','#'+id);s.append(u);s.setAttribute('aria-hidden','true');return s}
 function elt(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e}
@@ -31,7 +31,7 @@ function clearPreview(){
  $('preview').hidden=true;
 }
 function reset(msg='До 30 МиБ · файлы остаются на устройстве'){
- generation++;motion.cancel();stopWorker();entries=[];folder='';clearPreview();$('empty').hidden=false;$('browser').hidden=true;$('file-list').replaceChildren();$('breadcrumbs').replaceChildren();$('choose-text').textContent='Открыть ZIP';note(msg)
+ generation++;capture.show([]);stopWorker();entries=[];folder='';clearPreview();$('empty').hidden=false;$('browser').hidden=true;$('file-list').replaceChildren();$('breadcrumbs').replaceChildren();$('choose-text').textContent='Открыть ZIP';note(msg)
 }
 function navigate(path){
  clearPreview();folder=path;render();
@@ -56,7 +56,7 @@ function render(){
 async function open(file){
  reset('Читаем каталог ZIP…');const token=generation;
  if(!file||file.size>maxFile||file.size<22){note('Выберите ZIP размером до 30 МиБ.');return}
- const animation=motion.play();
+ const animation=capture.play([{type:'ZIP'}]);
  try{
   const {entries:result}=await ask('open',{file});
   if(token!==generation)return;
@@ -69,7 +69,7 @@ async function open(file){
   await animation;
   if(token!==generation)return;
   $('empty').hidden=true;$('browser').hidden=false;$('choose-text').textContent='Открыть другой ZIP';
-  motion.reveal($('browser'));
+
   note('Архив открыт. Выберите папку или файл.');render();
  }catch(e){if(token===generation)reset(e.message)}
 }
@@ -106,10 +106,12 @@ $('share').onclick=async()=>{
  catch(e){if(e.name!=='AbortError')note('Не удалось открыть «Поделиться». Используйте «Скачать файл».')}
 };
 $('zip-file').onchange=e=>{const file=e.target.files[0];e.target.value='';if(file)open(file)};
-$('zip-drop').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('zip-file').click()}};
-$('zip-drop').ondragover=e=>{e.preventDefault();$('zip-drop').classList.add('over')};
-$('zip-drop').ondragleave=()=>$('zip-drop').classList.remove('over');
-$('zip-drop').ondrop=e=>{e.preventDefault();$('zip-drop').classList.remove('over');if(e.dataTransfer.files.length===1)open(e.dataTransfer.files[0]);else note('Выберите один ZIP-архив.')};
+for(const target of [$('zip-drop'),$('zip-stage')]){
+target.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('zip-file').click()}};
+target.ondragover=e=>{e.preventDefault();target.classList.add('over')};
+target.ondragleave=()=>target.classList.remove('over');
+target.ondrop=e=>{e.preventDefault();target.classList.remove('over');if(e.dataTransfer.files.length===1)open(e.dataTransfer.files[0]);else note('Выберите один ZIP-архив.')};
+}
 $('clear-archive').onclick=()=>reset();
 $('close-preview').onclick=()=>clearPreview();
 window.addEventListener('pagehide',()=>reset());

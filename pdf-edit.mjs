@@ -1,7 +1,7 @@
 import {textBounds,hitText,placeText,applyTextHistory} from './text-objects.mjs?v=0153';
 import {pixelRect,clampMove,MAX_MOVES} from './photo-move.mjs?v=0151';
 import {paintLayerPreview,strokeSelection} from './photo-move-ui.mjs?v=0151';
-import {createCapture} from './capture.js?v=009';
+import {createCapture} from './capture.js?v=0155';
 import {limits,MiB,detectBytes,imageInfo,planSize} from './formats.js';
 import {describePhotoError,photoHeader} from './photo-diagnostic.mjs?v=0152';
 import {parsePNG,labelSDR} from './png-depth.mjs?v=0152';
@@ -31,7 +31,7 @@ async function reset(){selectText(-1,true);epoch++;pendingHDR=null;selection=flo
 async function font(){if(!fontBytes){const r=await fetch(new URL('./vendor/pdf-editor/editor-sans.ttf',import.meta.url),{credentials:'omit',cache:'force-cache'});if(!r.ok)throw Error('Шрифт не загрузился');fontBytes=new Uint8Array(await r.arrayBuffer());await document.fonts.load('16px EditorSans')}return fontBytes}
 async function open(f,allowSDR=false){if(opening||busy||!f)return;await reset();const token=epoch;opening=true;$('pdf-file').disabled=true;$('edit-open').disabled=true;$('photo-file').disabled=true;$('pick-photo').setAttribute('aria-disabled','true');note('Открываем файл…');let header=null;try{
  if(f.size>MAX_INPUT||f.size<6)throw Error('Выберите PDF или изображение до 20 МиБ');const raw=new Uint8Array(await f.arrayBuffer());checkOpen(token);const type=detectBytes(raw,'');header=type==='PDF'?null:photoHeader(raw,type);if(type!=='PDF'&&!supportedPhotos.has(type))throw Error('Выберите PDF, PNG, JPEG, HEIC, AVIF, BMP или TIFF');
- capture.show([{type}]);capture.animateAdded(1);const captureDone=matchMedia('(prefers-reduced-motion: reduce)').matches?Promise.resolve():new Promise(r=>setTimeout(r,700));
+ const captureDone=capture.play([{type}]);
  if(type!=='PDF'){note('Подготавливаем фото в исходном разрешении…');await Promise.all([font(),openPhoto(raw,f,token,allowSDR,type)]);checkOpen(token)}
  else{source=await inspectEditable(raw);checkOpen(token);bytes=raw;file=f;
  if(!pdfjs){pdfjs=await import('./vendor/pdfjs/pdf.mjs');pdfjs.GlobalWorkerOptions.workerSrc=new URL('./vendor/pdfjs/pdf.worker.mjs',import.meta.url).href}

@@ -1,17 +1,18 @@
+import {createCapture} from '../capture.js?v=0155';
 import {viewportCamera} from './layouts.mjs?v=01213';
 import {makePaths,InstanceRenderer} from './instance-render.mjs?v=01213';
 import {isDwgSizeAllowed} from './limits.mjs?v=01212';
 import {labelLayout,LABEL_REFERENCE_PX,sheetLabels} from './labels.mjs?v=0127';
 import {relativePoint,screenBounds,fitCamera,initialRegion,hitRegion,dragRegion,regionBounds} from './camera.mjs?v=0124';
 // Local, read-only top-view camera. Original input is never edited or uploaded.
-const $=id=>document.getElementById(id);
+const $=id=>document.getElementById(id),capture=createCapture($('capture'));
 const app={rotation:0,fitLocked:true,regDrag:null,editIndex:-1,editPrevious:-1,frames:[],layouts:[],focus:null,focusActive:false,selectedLayout:-1,selectedFrame:-1,regionMode:false,selection:null,expanded:false,worker:null,file:null,data:null,generation:0,timer:null,paths:[],instanceRenderer:null,visible:new Map(),scale:1,fitScale:1,cx:0,cy:0,ox:0,oy:0,width:1,height:1,dpr:1,raf:0};
 const c=$('drawing'),ctx=c.getContext('2d',{alpha:false}),touches=new Map();
 function status(text,error=false){$('status').textContent=text;$('status').classList.toggle('cad-error',error)}
 function finishWorker(){app.worker?.terminate();app.worker=null;clearTimeout(app.timer);app.timer=null;$('idle').classList.remove('loading');$('cancel').hidden=true}
 function clear(){
  if(app.expanded)expand(false);
- app.generation++;finishWorker();app.frames=[];app.layouts=[];app.focus=null;app.focusActive=false;app.selectedLayout=-1;app.selectedFrame=-1;app.rotation=0;app.fitLocked=true;setRegion(false);app.file=null;app.data=null;app.paths=[];app.instanceRenderer?.clearCache();app.instanceRenderer=null;app.visible.clear();touches.clear();$('workspace').hidden=true;$('idle').hidden=false;$('pick-text').textContent='Открыть DWG';$('layers').replaceChildren();$('warning-list').replaceChildren();
+ app.generation++;capture.show([]);finishWorker();app.frames=[];app.layouts=[];app.focus=null;app.focusActive=false;app.selectedLayout=-1;app.selectedFrame=-1;app.rotation=0;app.fitLocked=true;setRegion(false);app.file=null;app.data=null;app.paths=[];app.instanceRenderer?.clearCache();app.instanceRenderer=null;app.visible.clear();touches.clear();$('workspace').hidden=true;$('idle').hidden=false;$('pick-text').textContent='Открыть DWG';$('layers').replaceChildren();$('warning-list').replaceChildren();
  $('filename').textContent='';$('facts').textContent='';$('labels-list').replaceChildren();$('label-search').value='';status('Бета · до 10 МиБ на любом устройстве · только доверенные файлы');
 }
 function resize(){
@@ -127,14 +128,15 @@ function ready(data){
 async function open(file){
  clear();const token=app.generation;
  if(!file||!isDwgSizeAllowed(file.size)){status('Файл должен быть от 24 байт до 10 МиБ.',true);return}
- app.file=file;$('idle').classList.add('loading');$('cancel').hidden=false;status('Проверяем формат DWG…');
+ app.file=file;$('cancel').hidden=false;status('Проверяем формат DWG…');
  try{
   const header=new TextDecoder().decode(await file.slice(0,6).arrayBuffer());
   if(token!==app.generation)return;
   if(!/^AC10(?:09|12|14|15|18|21|24|27|32)$/.test(header))throw Error('Это не поддерживаемый DWG');
+  const animation=capture.play([{type:'DWG'}]);
   const worker=new Worker(new URL('./worker.mjs?v=01214',import.meta.url),{type:'module'});app.worker=worker;
   app.timer=setTimeout(()=>{if(token===app.generation){clear();status('Превышено время обработки. Попробуйте меньший чертёж.',true)}},30000);
-  worker.onmessage=({data:r})=>{if(token!==app.generation)return;if(r.status){status(r.status);return}finishWorker();if(r.error){clear();status(r.error,true);return}try{ready(r.data)}catch(e){clear();status('Не удалось отрисовать чертёж: '+e.message,true)}};
+  worker.onmessage=async({data:r})=>{if(token!==app.generation)return;if(r.status){status(r.status);return}finishWorker();if(r.error){clear();status(r.error,true);return}await animation;if(token!==app.generation)return;try{ready(r.data)}catch(e){clear();status('Не удалось отрисовать чертёж: '+e.message,true)}};
   worker.onerror=()=>{if(token===app.generation){clear();status('Не удалось запустить CAD-движок. Попробуйте другой браузер.',true)}};
   worker.postMessage({file});
  }catch(e){if(token===app.generation){clear();status(e.message,true)}}
@@ -226,8 +228,10 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(app.regionMode)c
 function selectAll(value){for(const checkbox of $('layers').querySelectorAll('input'))checkbox.checked=value;for(const k of app.visible.keys())app.visible.set(k,value);app.instanceRenderer?.clearCache();schedule()}
 $('all-on').onclick=()=>selectAll(true);$('all-off').onclick=()=>selectAll(false);$('fit').onclick=()=>{if(app.regionMode)cancelRegion();fit()};$('zoom-in').onclick=()=>zoom(1.3);$('zoom-out').onclick=()=>zoom(1/1.3);$('close').onclick=clear;$('cancel').onclick=clear;
 $('dwg-file').onchange=e=>{const file=e.target.files[0];e.target.value='';if(file)open(file)};
-$('pick').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('dwg-file').click()}};
-$('pick').ondragover=e=>{e.preventDefault();$('pick').classList.add('over')};$('pick').ondragleave=()=>$('pick').classList.remove('over');$('pick').ondrop=e=>{e.preventDefault();$('pick').classList.remove('over');if(e.dataTransfer.files.length===1)open(e.dataTransfer.files[0]);else status('Выберите один DWG',true)};
+for(const target of [$('pick'),$('idle')]){
+target.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('dwg-file').click()}};
+target.ondragover=e=>{e.preventDefault();target.classList.add('over')};target.ondragleave=()=>target.classList.remove('over');target.ondrop=e=>{e.preventDefault();target.classList.remove('over');if(e.dataTransfer.files.length===1)open(e.dataTransfer.files[0]);else status('Выберите один DWG',true)};
+}
 c.addEventListener('wheel',e=>{e.preventDefault();const r=c.getBoundingClientRect();zoom(Math.exp(-Math.max(-100,Math.min(100,e.deltaY))*.002),e.clientX-r.left,e.clientY-r.top)},{passive:false});
 function local(e){const r=c.getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top}}
 c.addEventListener('pointerdown',e=>{

@@ -1,6 +1,6 @@
 import {detectBytes,MiB,limits} from './formats.js';
 import {MERGE_TYPES,MAX_MERGE_FILE,MAX_MERGE_FILES,mergeLimits} from './merge-limits.mjs?v=013';
-import {createCapture} from './capture.js?v=009';
+import {createCapture} from './capture.js?v=0155';
 const $=id=>document.getElementById(id),policy=limits(),cap=mergeLimits(policy),capture=createCapture($('capture'));
 let entries=[],busy=false,adding=false,worker=null,timer=null,generation=0,result=null,url=null;
 let previewWorker=null,previewTimer=null,previewEntry=null;

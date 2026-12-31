@@ -16,3 +16,8 @@
 .capture-pulse{position:absolute;left:50%;top:55%;width:147px;height:121px;border:2px solid #7ab8f0;border-radius:28px;opacity:0}
 .capture-spark{position:absolute;left:50%;top:50%;width:5px;height:5px;background:#a5ddff;border:1px solid #fff;border-radius:50%;box-shadow:0 0 7px #7cbdf7;opacity:0}
 @media(prefers-reduced-motion:reduce){.capture *, .capture{animation:none!important;transition:none!important}}
+/* Identical file-loading platform in converter, merge, editor, archive and CAD. */
+.drop .stage.capture-stage{height:196px}
+.capture-sheet strong{max-width:68px;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:540px){.drop .stage.capture-stage{height:185px}}
+.capture-sheet.capture-entering{opacity:0}
