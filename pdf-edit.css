@@ -37,3 +37,5 @@
 }
 
 #text-selection-note{margin:8px 0 0;min-height:2.9em}#new-label{margin-left:auto}
+#text-size{height:44px;width:86px;padding:0 6px;border:1px solid #aac5e09c;border-radius:9px;font-size:16px;background:white;color:#315d87}
+@media(pointer:fine){.pdf-viewport:has(#marks:not(.editing)){cursor:grab}.pdf-viewport.mouse-panning{cursor:grabbing;user-select:none}}

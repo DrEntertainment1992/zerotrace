@@ -1,3 +1,4 @@
+import {MIN_TEXT_SIZE,MAX_TEXT_SIZE} from './text-objects.mjs?v=0156';
 import {PDFDocument,PDFName,PDFObjectCopier,degrees,rgb} from './vendor/pdf-lib/pdf-lib.mjs';
 import {assertStaticPDF} from './merge-core.mjs?v=014';
 import {inspectPDFColor} from './pdf-color.js?v=013';
@@ -10,7 +11,7 @@ export function colorRGB(hex){if(!/^#[0-9a-f]{6}$/i.test(hex))throw Error('Не�
 export function validateOperation(o,width,height){
  if(!o||!finite(o.x,0,width)||!finite(o.y,0,height))throw Error('Правка за пределами страницы');colorRGB(o.color);
  if(o.type==='erase'){if(!finite(o.w,.1,width-o.x+.00001)||!finite(o.h,.1,height-o.y+.00001))throw Error('Некорректная область стирания')}
- else if(o.type==='text'){if(typeof o.text!=='string'||!o.text.trim()||o.text.length>500||!finite(o.size,6,96))throw Error('Некорректный текст или размер')}
+ else if(o.type==='text'){if(typeof o.text!=='string'||!o.text.trim()||o.text.length>500||!finite(o.size,MIN_TEXT_SIZE,MAX_TEXT_SIZE))throw Error('Некорректный текст или размер')}
  else throw Error('Неизвестная правка');
 }
 export function rasterSize(width,height,dpi,mobile=false){

@@ -38,3 +38,30 @@ test('moving and resizing text replaces one object and undo redo restore exactly
  applyTextHistory(list,entry,true);assert.equal(list[0],original);
  applyTextHistory(list,entry);assert.equal(list[0],after);
 });
+
+import {textHandles,hitTextHandle,resizeText,MIN_TEXT_SIZE,MAX_TEXT_SIZE} from '../text-objects.mjs';
+test('four resize handles scale font proportionally and preserve opposite corner',()=>{
+ const measure=(s,size)=>s.length*size*.5, o={...textop,text:'ABCD',x:100,y:100,size:20};
+ const b=textBounds(o,measure);
+ for(const corner of ['se','nw','ne','sw']){
+  const left=corner.endsWith('w'),top=corner.startsWith('n');
+  const next=resizeText(o,corner,(left?-1:1)*b.w,(top?-1:1)*b.h,400,400,measure);
+  const a=textBounds(next,measure);
+  assert.equal(next.size,40);assert.equal(next.color,o.color);assert.equal(next.text,o.text);
+  assert.ok(Math.abs((left?a.x+a.w:a.x)-(left?b.x+b.w:b.x))<1e-8);
+  assert.ok(Math.abs((top?a.y+a.h:a.y)-(top?b.y+b.h:b.y))<1e-8);
+ }
+ const h=textHandles(o,measure,2,2,400,400);assert.equal(h.handles.length,4);
+ assert.equal(hitTextHandle(h.handles,h.handles[0],2,2).corner,'se');
+ assert.equal(hitTextHandle(h.handles,{x:10,y:10},2,2),null);
+ assert.equal(textHandles(o,measure,2,2,400,400,true).handles.length,1);
+});
+test('resize clamps to page, positive size and export-supported bounds',()=>{
+ const measure=(s,size)=>s.length*size*.5,o={...textop,text:'ABCD',x:50,y:50,size:20};
+ const next=resizeText(o,'se',1000,1000,120,100,measure),r=textBounds(next,measure);
+ assert.ok(r.x+r.w<=120);assert.ok(r.y+r.h<=100);
+ assert.equal(resizeText(o,'se',-1000,-1000,120,100,measure).size,MIN_TEXT_SIZE);
+ assert.equal(resizeText({...o,x:0,y:0},'se',10000,10000,20000,20000,measure).size,MAX_TEXT_SIZE);
+ assert.doesNotThrow(()=>validateOperation({...o,size:MAX_TEXT_SIZE},2000,2000));
+ assert.throws(()=>validateOperation({...o,size:MAX_TEXT_SIZE+1},2000,2000));
+});
