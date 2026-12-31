@@ -1,14 +1,13 @@
-import {labelLayout,hitLabel,sheetLabels} from './labels.mjs?v=0126';
+import {labelLayout,LABEL_REFERENCE_PX,sheetLabels} from './labels.mjs?v=0127';
 import {relativePoint,screenBounds,fitCamera,initialRegion,hitRegion,dragRegion,regionBounds} from './camera.mjs?v=0124';
 // Local, read-only top-view camera. Original input is never edited or uploaded.
 const $=id=>document.getElementById(id);
-const app={rotation:0,fitLocked:true,regDrag:null,editIndex:-1,editPrevious:-1,frames:[],selectedFrame:-1,regionMode:false,selection:null,readable:true,labelLayout:null,tap:null,readerCount:80,expanded:false,worker:null,file:null,data:null,generation:0,timer:null,paths:[],visible:new Map(),scale:1,fitScale:1,cx:0,cy:0,ox:0,oy:0,width:1,height:1,dpr:1,raf:0};
+const app={rotation:0,fitLocked:true,regDrag:null,editIndex:-1,editPrevious:-1,frames:[],selectedFrame:-1,regionMode:false,selection:null,expanded:false,worker:null,file:null,data:null,generation:0,timer:null,paths:[],visible:new Map(),scale:1,fitScale:1,cx:0,cy:0,ox:0,oy:0,width:1,height:1,dpr:1,raf:0};
 const c=$('drawing'),ctx=c.getContext('2d',{alpha:false}),touches=new Map();
 const max=(/iPhone|iPad|Android|Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>0?5:10)*1024**2;
 function status(text,error=false){$('status').textContent=text;$('status').classList.toggle('cad-error',error)}
 function finishWorker(){app.worker?.terminate();app.worker=null;clearTimeout(app.timer);app.timer=null;$('idle').classList.remove('loading');$('cancel').hidden=true}
 function clear(){
- closeReader();app.labelLayout=null;app.tap=null;
  if(app.expanded)expand(false);
  app.generation++;finishWorker();app.frames=[];app.selectedFrame=-1;app.rotation=0;app.fitLocked=true;setRegion(false);app.file=null;app.data=null;app.paths=[];app.visible.clear();touches.clear();$('workspace').hidden=true;$('idle').hidden=false;$('pick-text').textContent='+ Открыть DWG';$('layers').replaceChildren();$('warning-list').replaceChildren();
  $('filename').textContent='';$('facts').textContent='';$('labels-list').replaceChildren();$('label-search').value='';status('Бета · до 10 МиБ (на телефонах до 5 МиБ) · только доверенные файлы');
@@ -53,15 +52,13 @@ function draw(){
  ctx.lineWidth=1/s;ctx.lineJoin='round';ctx.lineCap='round';
  for(const g of app.paths){if(app.visible.get(g.layer)===false)continue;ctx.strokeStyle=g.color;if(g.fill){ctx.fillStyle=g.color;ctx.fill(g.path)}else ctx.stroke(g.path)}
  ctx.restore();
- const layout=labelLayout(currentLabels(),{...app,preserveNative:true,clip:frame?screenBounds(frame.bounds,app):undefined},(line,size)=>{ctx.font=size+'px system-ui, sans-serif';ctx.textAlign='left';ctx.textBaseline='alphabetic';const m=ctx.measureText(line);return {width:m.width,ascent:m.actualBoundingBoxAscent||size*.8,descent:m.actualBoundingBoxDescent||0}});
- app.labelLayout=layout;
- for(const a of layout.items){const {t,x,y,size,lines,expanded,angle,align,dy,widthFactor,lineHeight}=a;
-  ctx.save();ctx.translate(x,y);ctx.rotate(angle);ctx.scale(widthFactor,1);ctx.fillStyle=t.color;ctx.font=size+'px system-ui, sans-serif';ctx.textAlign=align;ctx.textBaseline='alphabetic';ctx.lineJoin='round';
-  for(let i=0;i<lines.length;i++){if(expanded){ctx.strokeStyle='#111b26';ctx.lineWidth=2;ctx.strokeText(lines[i],0,dy+i*size*lineHeight)}ctx.fillText(lines[i],0,dy+i*size*lineHeight)}ctx.restore();
+ const layout=labelLayout(currentLabels(),app,(line,size)=>{ctx.font=size+'px system-ui, sans-serif';ctx.textAlign='left';ctx.textBaseline='alphabetic';const m=ctx.measureText(line);return {width:m.width,ascent:m.actualBoundingBoxAscent||size*.8,descent:m.actualBoundingBoxDescent||0}});
+ for(const a of layout.items){const {t,x,y,size,lines,angle,align,dy,widthFactor,lineHeight}=a,ratio=size/LABEL_REFERENCE_PX;
+  ctx.save();ctx.translate(x,y);ctx.rotate(angle);ctx.scale(widthFactor*ratio,ratio);ctx.fillStyle=t.color;ctx.font=LABEL_REFERENCE_PX+'px system-ui, sans-serif';ctx.textAlign=align;ctx.textBaseline='alphabetic';
+  for(let i=0;i<lines.length;i++)ctx.fillText(lines[i],0,dy/ratio+i*LABEL_REFERENCE_PX*lineHeight);ctx.restore();
  }
  ctx.restore();
- $('labels-shown').textContent='Текст '+layout.items.length+'/'+layout.visible;
- $('labels-shown').title='Открыть все подписи текущего листа крупным текстом';
+ $('labels-shown').textContent='Текст '+layout.items.length;
  if(app.regionMode&&app.selection){
   const [x,y,x1,y1]=app.selection,rw=x1-x,rh=y1-y;
   ctx.fillStyle='#07111caa';ctx.fillRect(0,0,w,y);ctx.fillRect(0,y1,w,h-y1);ctx.fillRect(0,y,x,rh);ctx.fillRect(x1,y,w-x1,rh);
@@ -111,27 +108,6 @@ async function open(file){
  }catch(e){if(token===app.generation){clear();status(e.message,true)}}
 }
 function currentLabels(){return app.data?sheetLabels(app.data.texts,app.frames[app.selectedFrame]?.bounds,app.visible):[]}
-function closeReader(){const d=$('reader');if(d.open)d.close()}
-function openReader(t=null){
- if(!app.data||app.regionMode)return;
- $('reader-title').textContent=app.frames[app.selectedFrame]?.name??'Весь чертёж';
- $('reader-text').hidden=!t;$('reader-text').textContent=t?.text??'';
- $('reader-search').value='';app.readerCount=80;renderReader();
- if(!$('reader').open)$('reader').showModal();
-}
-function renderReader(){
- const q=$('reader-search').value.trim().toLocaleLowerCase('ru'),all=currentLabels().filter(t=>!q||t.text.toLocaleLowerCase('ru').includes(q)),root=$('reader-list');
- root.replaceChildren();$('reader-total').textContent='Подписей: '+all.length;
- for(const t of all.slice(0,app.readerCount)){
-  const b=document.createElement('button');b.type='button';b.className='reader-label';b.textContent=t.text;
-  b.onclick=()=>{$('reader-text').hidden=false;$('reader-text').textContent=t.text;$('reader-body').scrollTop=0};root.append(b)
- }
- $('reader-more').hidden=all.length<=app.readerCount;
-}
-$('reader-close').onclick=closeReader;
-$('reader-search').oninput=()=>{app.readerCount=80;renderReader()};
-$('reader-more').onclick=()=>{app.readerCount+=80;renderReader()};
-$('labels-shown').onclick=()=>openReader();
 function renderLabelList(){
  const root=$('labels-list');root.replaceChildren();if(!app.data)return;
  const q=$('label-search').value.trim().toLocaleLowerCase('ru'), matches=app.data.texts.filter(t=>!q||t.text.toLocaleLowerCase('ru').includes(q));
@@ -182,9 +158,8 @@ function expand(value){
  if(app.data)resize();
 }
 $('label-search').oninput=renderLabelList;
-$('readable').onclick=()=>{app.readable=!app.readable;$('readable').setAttribute('aria-pressed',String(app.readable));$('readable').title=app.readable?'Читаемый текст: включён':'Точный масштаб текста';schedule()};
 $('expand').onclick=()=>expand(!app.expanded);
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){if($('reader').open)return;if(app.regionMode)cancelRegion();else if(app.expanded)expand(false)}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(app.regionMode)cancelRegion();else if(app.expanded)expand(false)}});
 function selectAll(value){for(const checkbox of $('layers').querySelectorAll('input'))checkbox.checked=value;for(const k of app.visible.keys())app.visible.set(k,value);schedule()}
 $('all-on').onclick=()=>selectAll(true);$('all-off').onclick=()=>selectAll(false);$('fit').onclick=()=>{if(app.regionMode)cancelRegion();fit()};$('zoom-in').onclick=()=>zoom(1.3);$('zoom-out').onclick=()=>zoom(1/1.3);$('close').onclick=clear;$('cancel').onclick=clear;
 $('dwg-file').onchange=e=>{const file=e.target.files[0];e.target.value='';if(file)open(file)};
@@ -195,7 +170,7 @@ function local(e){const r=c.getBoundingClientRect();return {x:e.clientX-r.left,y
 c.addEventListener('pointerdown',e=>{
  if(!app.data)return;c.setPointerCapture(e.pointerId);const p=local(e);
  if(app.regionMode){if(app.selection&&!app.regDrag)app.regDrag={pointer:e.pointerId,start:p,rect:[...app.selection],mode:hitRegion(app.selection,p)};return}
- if(!touches.size)app.tap={pointer:e.pointerId,start:p,moved:false};else app.tap=null;touches.set(e.pointerId,p);c.classList.add('dragging')
+ touches.set(e.pointerId,p);c.classList.add('dragging')
 });
 c.addEventListener('pointermove',e=>{
  if(app.regionMode){
@@ -203,19 +178,13 @@ c.addEventListener('pointermove',e=>{
  }
  if(!touches.has(e.pointerId))return;const old=touches.get(e.pointerId),now=local(e);
  if(touches.size===1){
-  const tap=app.tap;if(tap&&!tap.moved&&Math.hypot(now.x-tap.start.x,now.y-tap.start.y)<7)return;
-  if(tap)tap.moved=true;app.fitLocked=false;app.cx+=now.x-old.x;app.cy+=now.y-old.y;schedule()
+  app.fitLocked=false;app.cx+=now.x-old.x;app.cy+=now.y-old.y;schedule()
  }
  else if(touches.size===2){const other=[...touches.entries()].find(([k])=>k!==e.pointerId)[1],d0=Math.hypot(old.x-other.x,old.y-other.y),d1=Math.hypot(now.x-other.x,now.y-other.y);const mx=(old.x+other.x)/2,my=(old.y+other.y)/2;if(d0>0&&d1>0)zoom(d1/d0,mx,my);app.cx+=(now.x-old.x)/2;app.cy+=(now.y-old.y)/2;schedule()}
  touches.set(e.pointerId,now)
 });
 for(const evt of ['pointerup','pointercancel','lostpointercapture'])c.addEventListener(evt,e=>{
  if(app.regionMode&&app.regDrag?.pointer===e.pointerId){app.regDrag=null;schedule();return}
- if(evt==='pointerup'&&app.tap?.pointer===e.pointerId&&!app.tap.moved&&touches.size===1&&app.labelLayout){
-  const p=local(e),f=app.frames[app.selectedFrame],b=f?screenBounds(f.bounds,app):[0,0,app.width,app.height];
-  if(Math.hypot(p.x-app.tap.start.x,p.y-app.tap.start.y)<7&&p.x>=b[0]&&p.x<=b[2]&&p.y>=b[1]&&p.y<=b[3]){const t=hitLabel(app.labelLayout,p);if(t)openReader(t)}
- }
- if(app.tap?.pointer===e.pointerId)app.tap=null;
  touches.delete(e.pointerId);if(!touches.size)c.classList.remove('dragging')
 });
 $('download-original').onclick=()=>{if(!app.file)return;const url=URL.createObjectURL(app.file),a=document.createElement('a');a.href=url;a.download=app.file.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000)};
