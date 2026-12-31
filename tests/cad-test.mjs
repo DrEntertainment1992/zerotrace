@@ -1,0 +1,18 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import {gunzipSync} from 'node:zlib';
+import {createHash} from 'node:crypto';
+import {geometry} from '../cad/geometry.mjs';
+import {decode,validateInput} from '../cad/decode.mjs';
+const p=(x,y)=>({x,y});
+const e=(type,props={})=>({type,layer:'0',isVisible:true,colorIndex:256,...props});
+const db=(entities,blocks=[],layers=[{name:'0',colorIndex:7}])=>({entities,tables:{BLOCK_RECORD:{entries:[{name:'*Model_Space',entities},...blocks]},LAYER:{entries:layers}}});
+test('CAD line exact coordinates and bounds',()=>{let g=geometry(db([e('LINE',{startPoint:p(10,20),endPoint:p(50,60)})]));assert.deepEqual(g.bounds,[10,20,50,60]);assert.deepEqual([...g.groups[0].data],[10,20,50,60,NaN,NaN])});
+test('CAD sampled circle, bulge and closed polyline',()=>{let g=geometry(db([e('CIRCLE',{center:p(0,0),radius:10}),e('LWPOLYLINE',{flag:1,vertices:[{...p(0,0),bulge:1},p(20,0),p(20,20)]})]));assert.equal(g.drawn,2);assert.ok(g.vertices>100);assert.deepEqual(g.bounds,[-10,-10,20,20])});
+test('CAD layer state retained, paper space excluded',()=>{let g=geometry(db([e('LINE',{layer:'walls',startPoint:p(0,0),endPoint:p(1,1)})],[{name:'*Paper_Space',entities:[e('LINE',{startPoint:p(100,100),endPoint:p(200,200)})]}],[{name:'walls',off:true,colorIndex:1}]));assert.equal(g.drawn,1);assert.equal(g.layers[0].visible,false);assert.equal(g.groups[0].layer,'walls');assert.deepEqual(g.bounds,[0,0,1,1])});
+test('CAD block rotation/scale/base point and line',()=>{const block={name:'chair',basePoint:p(2,3),entities:[e('LINE',{startPoint:p(2,3),endPoint:p(4,3)})]};let g=geometry(db([e('INSERT',{name:'chair',insertionPoint:p(10,15),rotation:Math.PI/2,xScale:2,yScale:2})],[block]));assert.deepEqual(g.bounds.map(x=>Math.round(x)),[10,15,10,19])});
+test('CAD cyclic block explicitly skipped',()=>{let g=geometry(db([e('INSERT',{name:'loop',insertionPoint:p(1,1)}),e('LINE',{startPoint:p(0,0),endPoint:p(1,1)})],[{name:'loop',entities:[e('INSERT',{name:'loop',insertionPoint:p(1,1)})]}]));assert.ok(g.warnings.some(w=>w.type.includes('циклический')));assert.equal(g.drawn,1)});
+test('CAD refuses missing, huge, unsupported and nonfinite geometry',()=>{assert.throws(()=>geometry(db([e('3DSOLID')])),/геометрии/);assert.throws(()=>geometry(db([e('LINE',{startPoint:p(0,Infinity),endPoint:p(1,1)})])),/геометрии/);assert.throws(()=>validateInput(new Uint8Array(100)),/DWG/);assert.throws(()=>validateInput(new Uint8Array(11*1024**2)),/размер/i)});
+test('CAD reports unsupported instead of silently claiming full display',()=>{const g=geometry(db([e('LINE',{startPoint:p(0,0),endPoint:p(1,1)}),e('3DSOLID')]));assert.equal(g.warnings[0].type,'3DSOLID');assert.equal(g.warnings[0].count,1)});
+test('CAD verified 64–192 MiB WASM binary and malformed DWG rejected',async()=>{const b=gunzipSync(await fs.readFile(new URL('../cad/vendor/libredwg-limited.wasm.gz',import.meta.url)));assert.equal(createHash('sha256').update(b).digest('hex'),'85757a52490d1eefe42bded54a0d3626ee75dbf6f7339a82bb3b0a54e72292f5');const fake=new Uint8Array(100);fake.set(new TextEncoder().encode('AC1032'));await assert.rejects(decode(fake,b),/DWG|memory|Aborted|read/i)});

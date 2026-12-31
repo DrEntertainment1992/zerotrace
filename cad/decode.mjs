@@ -1,0 +1,27 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import {createModule,LibreDwg} from './vendor/libredwg-web.mjs';
+import {geometry} from './geometry.mjs';
+const HEADER=/^AC10(?:09|12|14|15|18|21|24|27|32)$/;
+const MiB=1024**2;
+export function validateInput(bytes){
+ if(!(bytes instanceof Uint8Array)||bytes.length<24||bytes.length>10*MiB)throw Error('Размер файла должен быть до 10 МиБ');
+ const version=String.fromCharCode(...bytes.slice(0,6));
+ if(!HEADER.test(version))throw Error('Файл не является поддерживаемым DWG (R11–2018+)');
+ return version;
+}
+export async function decode(bytes,wasm){
+ const version=validateInput(bytes);
+ const module=await createModule({wasmBinary:wasm,print:()=>{},printErr:()=>{}});
+ // The exported module is filesystem-memory-only. Filename is constant.
+ const lib=LibreDwg.createByWasmInstance(module);let r;
+ module.FS.writeFile('input.dwg',bytes);
+ try{r=module.dwg_read_file('input.dwg')}finally{module.FS.unlink('input.dwg')}
+ if(!r?.data)throw Error('DWG не удалось прочитать');
+ // Severe parse/memory/CRC failures are not displayed as a successful drawing.
+ if(r.error&~(2|4)){throw Error('DWG повреждён или не поддерживается (код '+r.error+')')}
+ const n=module.dwg_get_num_entities(r.data),objects=module.dwg_get_num_objects(r.data);
+ if(n>75000||objects>125000)throw Error('Превышен предел объектов CAD (75 000 элементов)');
+ const db=lib.convert(r.data);lib.dwg_free(r.data);
+ const data=geometry(db);
+ return {...data,version,decodeWarning:r.error||0,nativeEntities:n};
+}

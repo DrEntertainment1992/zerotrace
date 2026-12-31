@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Bounded 2D model-space preview; no HTML/SVG or external references.
+const PI=Math.PI,TAU=2*PI,MAX_VERTICES=250000,MAX_VISITS=150000,MAX_TEXT=10000;
+const id=[1,0,0,1,0,0];
+const number=x=>typeof x==='number'&&Number.isFinite(x)&&Math.abs(x)<=1e13;
+const pt=x=>x&&number(x.x)&&number(x.y);
+function mul(a,b){return [a[0]*b[0]+a[2]*b[1],a[1]*b[0]+a[3]*b[1],a[0]*b[2]+a[2]*b[3],a[1]*b[2]+a[3]*b[3],a[0]*b[4]+a[2]*b[5]+a[4],a[1]*b[4]+a[3]*b[5]+a[5]]}
+function transform(m,p){return {x:m[0]*p.x+m[2]*p.y+m[4],y:m[1]*p.x+m[3]*p.y+m[5]}}
+function angleSpan(a,b){let sweep=b-a;if(sweep<0)sweep=((sweep%TAU)+TAU)%TAU;return Math.min(TAU,sweep||TAU)}
+function ellipse(c,ux,uy,vx,vy,a=0,b=TAU){
+ if(!pt(c)||![ux,uy,vx,vy,a,b].every(number))return [];
+ const sweep=angleSpan(a,b),steps=Math.max(2,Math.min(144,Math.ceil(sweep/(PI/48))));
+ return Array.from({length:steps+1},(_,i)=>{const t=a+sweep*i/steps;return{x:c.x+ux*Math.cos(t)+vx*Math.sin(t),y:c.y+uy*Math.cos(t)+vy*Math.sin(t)}})
+}
+function arc(c,r,a,b){return r>0?ellipse(c,r,0,0,r,a,b):[]}
+function polyline(v,closed){
+ if(!Array.isArray(v)||v.length>MAX_VERTICES)throw Error('Слишком много вершин полилинии');
+ if(!v.every(pt))return [];
+ const out=v.length?[v[0]]:[],n=v.length-(closed?0:1);
+ for(let i=0;i<n;i++){
+  const p=v[i],q=v[(i+1)%v.length],bulge=Number(p.bulge)||0,dx=q.x-p.x,dy=q.y-p.y,d=Math.hypot(dx,dy);
+  if(Math.abs(bulge)<1e-8||!d)out.push(q);
+  else{
+   const theta=4*Math.atan(bulge),off=d*(1-bulge*bulge)/(4*bulge),c={x:(p.x+q.x)/2-dy/d*off,y:(p.y+q.y)/2+dx/d*off},r=Math.hypot(p.x-c.x,p.y-c.y),a=Math.atan2(p.y-c.y,p.x-c.x),steps=Math.min(96,Math.max(2,Math.ceil(Math.abs(theta)/(PI/48))));
+   for(let j=1;j<steps;j++){const t=a+theta*j/steps;out.push({x:c.x+r*Math.cos(t),y:c.y+r*Math.sin(t)})}out.push(q);
+  }
+  if(out.length>MAX_VERTICES)throw Error('Слишком много сегментов полилинии');
+ }
+ return out;
+}
+function spline(e){
+ const p=e.controlPoints,k=e.knots,d=e.degree,weights=e.weights;
+ if(!Array.isArray(p)||p.length<2||p.length>10000||!p.every(pt)||!Number.isInteger(d)||d<1||d>8||p.length<=d||!Array.isArray(k)||k.length!==p.length+d+1||!k.every(number)||k.some((x,i)=>i&&x<k[i-1]))return [];
+ const n=p.length-1,begin=k[d],end=k[n+1];if(!(end>begin))return [];
+ const steps=Math.min(4096,Math.max(24,p.length*12));let out=[],span=d;
+ for(let j=0;j<=steps;j++){const t=j===steps?end:begin+(end-begin)*j/steps;while(span<n&&t>=k[span+1])span++;
+  const v=Array.from({length:d+1},(_,i)=>{const index=span-d+i,w=weights?.[index]??1;return [p[index].x*w,p[index].y*w,w]});
+  for(let r=1;r<=d;r++)for(let i=d;i>=r;i--){const a=span-d+i,den=k[a+d-r+1]-k[a],q=den?(t-k[a])/den:0;v[i]=v[i].map((x,z)=>v[i-1][z]*(1-q)+x*q)}
+  const [x,y,w]=v[d];if(!number(x/w)||!number(y/w))return [];out.push({x:x/w,y:y/w});
+ }
+ return out;
+}
+const aci=['#d9e7f6','#ff6262','#f7db58','#70df83','#59dbea','#6a99ff','#e881ee','#d9e7f6','#909aa8','#bdc8d3'];
+function color(index,truth){
+ if(Number.isInteger(truth)&&truth>0&&truth<=0xffffff)return '#'+truth.toString(16).padStart(6,'0');
+ index=Math.abs(Number(index)||7);if(index<10)return aci[index];
+ if(index>=250)return ['#666d78','#88919e','#a1aab5','#b9c3cf','#d1dce9','#e8f1fb'][Math.min(5,index-250)];
+ const hue=Math.floor((index-10)/10)*15,light=[58,75,47,63,38,53,30,44,23,35][(index-10)%10];return 'hsl('+hue+',75%,'+light+'%)';
+}
+export function geometry(db){
+ const blocks=new Map((db.tables?.BLOCK_RECORD?.entries??[]).map(b=>[String(b.name).toLowerCase(),b]));
+ const layersMap=new Map((db.tables?.LAYER?.entries??[]).map(l=>[l.name,{name:String(l.name).slice(0,240),color:color(l.colorIndex,l.colorIndex===256?l.color:undefined),visible:!l.off&&!l.frozen,index:l.colorIndex}]));
+ const all=[...layersMap.values()];if(all.length>1500)throw Error('Слишком много слоёв');
+ const group=new Map(),texts=[],warnings=new Map(),bounds=[Infinity,Infinity,-Infinity,-Infinity];let vertices=0,visits=0,drawn=0;
+ function warn(t){warnings.set(t,(warnings.get(t)||0)+1)}
+ function layer(name){name=String(name??'0');if(!layersMap.has(name)){if(all.length>=1500)throw Error('Слишком много слоёв');const l={name:name.slice(0,240),color:aci[7],visible:true,index:7};layersMap.set(name,l);all.push(l)}return layersMap.get(name)}
+ function extend(p){if(!pt(p))throw Error('Координаты вне безопасного диапазона');bounds[0]=Math.min(bounds[0],p.x);bounds[1]=Math.min(bounds[1],p.y);bounds[2]=Math.max(bounds[2],p.x);bounds[3]=Math.max(bounds[3],p.y)}
+ function path(list,m,l,c,fill=false){
+  if(list.length<2)return false;vertices+=list.length;if(vertices>MAX_VERTICES)throw Error('Чертёж превышает лимит сегментов для просмотра');
+  const key=JSON.stringify([l.name,c,fill]);let g=group.get(key);if(!g){g={layer:l.name,color:c,fill,data:[]};group.set(key,g)}
+  for(const p of list){const q=transform(m,p);extend(q);g.data.push(q.x,q.y)}g.data.push(NaN,NaN);return true;
+ }
+ function walk(e,m=id,parentLayer='0',parentColor=aci[7],depth=0,stack=new Set()){
+  if(++visits>MAX_VISITS||depth>16)throw Error('Слишком сложная структура блоков');
+  if(!e||e.isVisible===false)return;
+  const name=String(e.layer||'0'),l=layer(name==='0'&&depth?parentLayer:name),c=e.colorIndex===0?parentColor:e.colorIndex===256||e.colorIndex==null?l.color:color(e.colorIndex,e.color);
+  const x=e.extrusionDirection,t=e.type,ocs=['ARC','CIRCLE','LWPOLYLINE','POLYLINE2D','INSERT','TEXT','ATTDEF','ATTRIB','SOLID','HATCH'].includes(t);
+  if(ocs&&x&&Math.abs(x.x||0)+Math.abs(x.y||0)>1e-6){warn(t+' (наклонная плоскость)');return}
+  if(ocs&&x?.z<-.5)m=mul(m,[-1,0,0,1,0,0]);
+  let q=[],fill=false;
+  switch(t){
+  case 'LINE':q=[e.startPoint,e.endPoint];break;
+  case 'CIRCLE':q=arc(e.center,e.radius,0,TAU);break;
+  case 'ARC':q=arc(e.center,e.radius,e.startAngle,e.endAngle);break;
+  case 'ELLIPSE':{
+    const u=e.majorAxisEndPoint,r=e.axisRatio;if(!pt(u)||!number(r)){warn(t);return}
+    q=ellipse(e.center,u.x,u.y,-u.y*r,u.x*r,e.startAngle,e.endAngle);break}
+  case 'LWPOLYLINE':case 'POLYLINE2D':case 'POLYLINE3D':q=polyline(e.vertices,Boolean(e.flag&1));if(e.constantWidth||e.startWidth||e.endWidth||e.vertices?.some(v=>v.startWidth||v.endWidth))warn('Ширина полилинии');break;
+  case 'SPLINE':q=spline(e);break;
+  case 'SOLID':case '3DFACE':q=[e.corner1,e.corner2,e.corner4??e.corner3,e.corner3,e.corner1];fill=t==='SOLID';break;
+  case 'POINT':{if(!pt(e.position??e.point)){warn(t);return}const p=e.position??e.point;const d=1e-5;path([{x:p.x-d,y:p.y},{x:p.x+d,y:p.y}],m,l,c);path([{x:p.x,y:p.y-d},{x:p.x,y:p.y+d}],m,l,c);drawn++;return}
+  case 'INSERT':case 'DIMENSION':{
+   const block=blocks.get(String(e.name??'').toLowerCase());if(!block||stack.has(block)){warn(t+' (блок отсутствует или циклический)');return}
+   const b=block.basePoint??{x:0,y:0};
+   const p=t==='INSERT'?e.insertionPoint:{x:0,y:0};if(!pt(p)||!pt(b)){warn(t);return}
+   const a=t==='INSERT'?(e.rotation||0):0,sx=t==='INSERT'?(e.xScale??1):1,sy=t==='INSERT'?(e.yScale??1):1;
+   if(![a,sx,sy].every(number)){warn(t);return}
+   const r=t==='INSERT'?(e.rowCount||1):1,cols=t==='INSERT'?(e.columnCount||1):1;if(!Number.isInteger(r)||!Number.isInteger(cols)||r<1||cols<1||r*cols>5000)throw Error('Превышен предел массива блоков');
+   const co=Math.cos(a),si=Math.sin(a),s=new Set(stack);s.add(block);
+   for(let row=0;row<r;row++)for(let col=0;col<cols;col++){
+    const dx=col*(e.columnSpacing||0),dy=row*(e.rowSpacing||0);
+    const local=[co*sx,si*sx,-si*sy,co*sy,p.x+co*dx-si*dy-co*sx*b.x+si*sy*b.y,p.y+si*dx+co*dy-si*sx*b.x-co*sy*b.y];
+    for(const child of block.entities??[])if(child.type!=='ATTDEF'||!(e.attribs?.length))walk(child,mul(m,local),l.name,c,depth+1,s);
+   }return}
+  case 'TEXT':case 'MTEXT':case 'ATTDEF':case 'ATTRIB':{
+   if(typeof e.text==='object'&&e.text)e={...e,...e.text};
+   const p=t==='MTEXT'?e.insertionPoint:e.startPoint,h=e.textHeight;
+   if(!pt(p)||!number(h)||h<=0||typeof e.text!=='string'){warn(t);return}
+   if(texts.length>=MAX_TEXT)throw Error('Слишком много текстовых объектов');
+   const txt=e.text.slice(0,1000).replace(/\\P/g,'\n').replace(/%%d/gi,'°').replace(/%%p/gi,'±').replace(/%%c/gi,'⌀').replace(/\\[a-zA-Z][^;\\\n]{0,80};/g,'').replace(/[{}]/g,'');
+   const p2=transform(m,p),a=(e.rotation||0)+Math.atan2(m[1],m[0]),height=h*Math.hypot(m[0],m[1]);extend(p2);extend({x:p2.x+height*Math.min(100,txt.length)*.55,y:p2.y+height});
+   texts.push({layer:l.name,color:c,x:p2.x,y:p2.y,h:height,a,text:txt});drawn++;return}
+  case 'HATCH':{
+   for(const b of e.boundaryPaths??[]){if(b.vertices)path(polyline(b.vertices,true),m,l,c,false);
+    else for(const edge of b.edges??[]){if(edge.type===1)path([edge.start,edge.end].filter(pt),m,l,c);else if(edge.type===2)path(arc(edge.center,edge.radius,edge.isCCW===false?edge.endAngle:edge.startAngle,edge.isCCW===false?edge.startAngle:edge.endAngle),m,l,c);else warn('HATCH (сложная граница)')}}
+   warn('HATCH (показана только граница)');drawn++;return}
+  default:warn(t??'UNKNOWN');return;
+  }
+  if(!q.every(pt)||!path(q,m,l,c,fill))warn(t);else drawn++;
+ }
+ // Use only Model Space. No layouts, external references, 3D surfaces or hidden programs.
+ const model=blocks.get('*model_space')?.entities??db.entities??[];
+ for(const e of model)walk(e);
+ if(!drawn||!bounds.every(Number.isFinite))throw Error('Нет поддерживаемой 2D-геометрии в пространстве модели');
+ let groups=[...group.values()].map(g=>({...g,data:Float64Array.from(g.data)}));
+ return {groups,texts,layers:all.map(({name,color,visible})=>({name,color,visible})),bounds,drawn,vertices,total:model.length,warnings:[...warnings].map(([type,count])=>({type,count}))};
+}
