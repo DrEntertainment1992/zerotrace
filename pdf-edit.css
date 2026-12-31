@@ -7,3 +7,5 @@
 .pdf-edit-page main{grid-template-columns:minmax(0,1fr)}.pdf-studio,.pdf-viewport{min-width:0;max-width:100%}.pdf-studio .tool-tabs{min-width:0;max-width:100%}.pdf-studio .pdf-toolbar{min-width:0}.pdf-toolbar .tool:nth-child(-n+3){min-width:0}
 
 .photo-pick{display:flex;align-items:center;justify-content:center;max-width:330px;margin:12px auto 0;cursor:pointer}.photo-pick:focus-visible{outline:2px solid #2478cf}.photo-pick[aria-disabled=true]{opacity:.5;pointer-events:none}#photo-options label{justify-content:space-between}#photo-options select{max-width:100%}
+
+.hdr-choice{margin:18px auto 0;max-width:480px}.hdr-choice p{font-size:13px;line-height:1.55}.hdr-choice .secondary{width:100%;margin-top:8px}
