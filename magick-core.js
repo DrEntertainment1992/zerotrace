@@ -110,7 +110,7 @@ export function convertMagick(input,type,target,options={},policy=limits()){
  if(!MAP[type]||!MAP[target])throw Error('Неподдерживаемая пара форматов');
  const declared=imageInfo(input,type);if((declared.bits||[]).some(b=>b>8))throw Error('16-битный/HDR исходник не поддерживается без потери точности.');
  const settings=new MagickReadSettings({format:actualFormat(type),frameIndex:0,frameCount:1});if(type==='PNG')settings.setDefine('png:preserve-iCCP','true');
- return ImageMagick.read(input,settings,im=>{
+ const encoded=ImageMagick.read(input,settings,im=>{
   if(options.pdfIcc){
    if(type!=='PNG'||!options.dpiOverride)throw Error('ICC растровой страницы можно назначить только sRGB Canvas.');
    im.removeProfile('icc');im.removeProfile('icm');
@@ -147,6 +147,11 @@ export function convertMagick(input,type,target,options={},policy=limits()){
    const png=write(im,'PNG'),head=new Uint8Array(22),d=new DataView(head.buffer);d.setUint16(2,1,true);d.setUint16(4,1,true);head[6]=head[7]=size===256?0:size;d.setUint16(10,1,true);d.setUint16(12,32,true);d.setUint32(14,png.length,true);d.setUint32(18,22,true);bytes=new Uint8Array(head.length+png.length);bytes.set(head);bytes.set(png,head.length);
   }else bytes=encodeWithLimit(im,target,Number(options.remaining)||MAX_RESULTS);
   if(bytes.length>MAX_RESULTS||bytes.length>(Number(options.remaining)||MAX_RESULTS))throw Error('Результат превышает лимит');
+  return {bytes,width,height,originalDpi,originalIcc,oldSpace,oldDepth,actualDpi};
+ });
+ // Release the decoded source before opening the encoded output for ICC,
+ // DPI and geometry verification. Never hold both pixel caches together.
+ const {bytes,width,height,originalDpi,originalIcc,oldSpace,oldDepth,actualDpi}=encoded;
   let outDpi=null,iccOK=null,pdfPage=null;
   if(target==='PDF'){pdfPage=verifyPDF(bytes,originalIcc,width,height,actualDpi);outDpi=actualDpi;iccOK=originalIcc?true:null;}
   else if(target!=='ICO'){
@@ -161,8 +166,5 @@ export function convertMagick(input,type,target,options={},policy=limits()){
     if(out.width!==width||out.height!==height)throw Error('Размеры результата отличаются от ожидаемых');
    });
   }
-  // Thumbnail made separately after the result is committed; removing any
-  // user metadata from preview is safe because it isn't the downloaded file.
   return {bytes,mime:MIME[target],width,height,metadata:{sourceDpi:numericDensity(originalDpi),outputDpi:numericDensity(outDpi),iccPresent:!!originalIcc,iccPreserved:iccOK,sourceDepth:oldDepth,sourceColorSpace:oldSpace,pdfPage,profileBytes:originalIcc?.length||0}};
- });
 }

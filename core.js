@@ -1,3 +1,5 @@
+import {checkConverterSize} from './converter-limits.mjs?v=017';
+import {localPDFTask} from './pdf-local-range.mjs?v=017';
 import {inspectFile,imageInfo,planSize,limits,MAX_RESULTS,MiB} from './formats.js?v=007';
 import {PackedCMapReaderFactory,PackedStandardFontDataFactory} from './pdf-resources.js';
 const $=id=>document.getElementById(id);
@@ -48,15 +50,15 @@ export async function makeArchive(files,remaining=MAX_RESULTS,signal){
  const input=[];for(const f of files){abortCheck(signal);input.push({name:f.name,input:await f.arrayBuffer()})}
  const results=await dataWorker({pack:true,files:input,remaining},input.map(f=>f.input),signal);return results.map(dataResult);
 }
-function waitWorker(input,type,target,options,policy,signal){
+function waitWorker(input,type,target,options,policy,signal,onProgress=()=>{}){
  abortCheck(signal);return new Promise((ok,fail)=>{
-  const w=new Worker(new URL('./magick-worker.js?v=0152',import.meta.url),{type:'module'});
+  const w=new Worker(new URL('./magick-worker.js?v=017',import.meta.url),{type:'module'});
   let done=false;const finish=(error,result)=>{if(done)return;done=true;clearTimeout(timer);signal?.removeEventListener('abort',cancel);w.terminate();error?fail(error):ok(result)};
   const cancel=()=>finish(new DOMException('Отменено','AbortError'));
   const timer=setTimeout(()=>finish(Error('Лимит времени обработки; попробуйте меньшее изображение.')),60000);
-  signal?.addEventListener('abort',cancel,{once:true});w.onmessage=e=>e.data?.error?finish(Error(e.data.error)):finish(null,e.data);
+  signal?.addEventListener('abort',cancel,{once:true});w.onmessage=e=>e.data?.progress?onProgress(e.data.progress):e.data?.error?finish(Error(e.data.error)):finish(null,e.data);
   w.onerror=e=>finish(Error('Ошибка локального WASM-декодера: '+(e.message||'не удалось запустить')));
-  w.postMessage({input,type,target,options,policy},[input]);
+  if(input instanceof Blob)w.postMessage({file:input,type,target,options,policy});else w.postMessage({input,type,target,options,policy},[input]);
  })
 }
 const safeTags=new Set(['svg','g','defs','path','rect','circle','ellipse','line','polyline','polygon','text','tspan','linearGradient','radialGradient','stop','clipPath','mask','pattern','title','desc','use']);
@@ -89,15 +91,15 @@ async function svgRaster(file,options,policy,signal){
  const blob=new Blob([svg.text],{type:'image/svg+xml'}),u=URL.createObjectURL(blob);let im,c;
  try{im=new Image();im.src=u;await im.decode();c=canvas(plan.width,plan.height,policy);c.getContext('2d').drawImage(im,0,0,c.width,c.height);return await encode(c)}finally{URL.revokeObjectURL(u);if(c)c.width=c.height=0;if(im)im.src=''}
 }
-function inspectPDF(input,allowConvert,signal){
+function inspectPDF(file,allowConvert,signal){
  abortCheck(signal);return new Promise((ok,fail)=>{
- const w=new Worker(new URL('./pdf-color-worker.js?v=013',import.meta.url),{type:'module'});let done=false;
+ const w=new Worker(new URL('./pdf-color-worker.js?v=017',import.meta.url),{type:'module'});let done=false;
  const finish=(error,result)=>{if(done)return;done=true;clearTimeout(timer);signal?.removeEventListener('abort',cancel);w.terminate();error?fail(error):ok(result)};
  const cancel=()=>finish(new DOMException('Отменено','AbortError'));
  const timer=setTimeout(()=>finish(Error('Анализ ICC-профиля PDF превышает лимит времени.')),30000);
  signal?.addEventListener('abort',cancel,{once:true});w.onmessage=e=>e.data?.error?finish(Error(e.data.error)):finish(null,e.data);
  w.onerror=e=>finish(Error('Ошибка анализа ICC PDF: '+(e.message||'не удалось запустить')));
- w.postMessage({input,allowConvert},[input]);
+ w.postMessage({file,allowConvert});
  })
 }
 let pdfjs;
@@ -108,7 +110,7 @@ async function pdfModule(){
 function baseName(name){return (name.replace(/\.[^.]+$/,'')||'file').replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_').slice(0,180)}
 function resultFile(r,name){return {blob:new Blob([r.bytes],{type:r.mime}),name,width:r.width,height:r.height,metadata:r.metadata}}
 export async function convertFile(file,type,target,options={},onResult=()=>{},onProgress=()=>{},signal){
- abortCheck(signal);const policy=limits(),base=baseName(file.name),o={...options};if(!TARGETS[type]?.includes(target)&&type!==target)throw Error('Неподдерживаемая пара');
+ abortCheck(signal);const policy=limits(),base=baseName(file.name),o={...options};if(!TARGETS[type]?.includes(target)&&type!==target)throw Error('Неподдерживаемая пара');checkConverterSize(file.size,type,policy);
  if(MEDIA_TYPES.has(type)||type==='GIF'&&MEDIA_TYPES.has(target)){
   if(file.size>30*MiB)throw Error('Файл больше 30 МБ');const input=await file.arrayBuffer();
   const results=await mediaWorker({input,type,target,name:file.name,remaining:o.remaining??MAX_RESULTS,mobile:policy.mobile},[input],signal,onProgress);for(const r of results){abortCheck(signal);onResult(dataResult(r))}return;
@@ -118,8 +120,8 @@ export async function convertFile(file,type,target,options={},onResult=()=>{},on
   const results=await dataWorker({input,type,target,name:file.name,remaining:o.remaining??MAX_RESULTS},[input],signal);for(const r of results){abortCheck(signal);onResult(dataResult(r))}return;
  }
  if(type==='PDF'&&target==='TXT'){
-  onProgress('Извлечение текстового слоя PDF');const data=await file.arrayBuffer(),pdf=await pdfModule();abortCheck(signal);
-  const task=pdf.getDocument({data:new Uint8Array(data),isEvalSupported:false,enableXfa:false,useWasm:false,disableAutoFetch:true,disableStream:true,disableRange:true,CMapReaderFactory:PackedCMapReaderFactory,StandardFontDataFactory:PackedStandardFontDataFactory,useWorkerFetch:false,cMapPacked:true});
+  onProgress('Извлечение текстового слоя PDF');const pdf=await pdfModule();abortCheck(signal);
+  const {task}=localPDFTask(pdf,file,{isEvalSupported:false,enableXfa:false,useWasm:false,disableAutoFetch:true,disableStream:true,disableRange:true,CMapReaderFactory:PackedCMapReaderFactory,StandardFontDataFactory:PackedStandardFontDataFactory,useWorkerFetch:false,cMapPacked:true});
   const cancel=()=>{task.destroy().catch(()=>{})};signal?.addEventListener('abort',cancel,{once:true});
   try{const doc=await task.promise;if(doc.numPages>30)throw Error('Максимум 30 страниц');let pages=[],length=0;
    for(let i=1;i<=doc.numPages;i++){abortCheck(signal);onProgress('Текст страницы '+i+'/'+doc.numPages);const page=await doc.getPage(i);try{const t=await page.getTextContent();const str=t.items.map(x=>typeof x.str==='string'?x.str+(x.hasEOL?'\n':' '):'').join('').trimEnd();length+=str.length;if(length>8*MiB)throw Error('Текст PDF превышает предел');pages.push(str)}finally{page.cleanup()}}
@@ -128,9 +130,9 @@ export async function convertFile(file,type,target,options={},onResult=()=>{},on
   }finally{signal?.removeEventListener('abort',cancel);await task.destroy().catch(()=>{})}return;
  }
  if(type==='PDF'){
-  onProgress('Проверка цветовых профилей PDF');const data=await file.arrayBuffer();const color=await inspectPDF(data.slice(0),!!o.allowPdfColorConvert,signal);
+  onProgress('Проверка цветовых профилей PDF');const color=await inspectPDF(file,!!o.allowPdfColorConvert,signal);
   const pdf=await pdfModule();abortCheck(signal);
-  const task=pdf.getDocument({data:new Uint8Array(data),isEvalSupported:false,enableXfa:false,useWasm:false,disableAutoFetch:true,disableStream:true,disableRange:true,maxImageSize:policy.maxPixels,CMapReaderFactory:PackedCMapReaderFactory,StandardFontDataFactory:PackedStandardFontDataFactory,useWorkerFetch:false,cMapPacked:true});
+  const {task}=localPDFTask(pdf,file,{isEvalSupported:false,enableXfa:false,useWasm:false,disableAutoFetch:true,disableStream:true,disableRange:true,maxImageSize:policy.maxPixels,CMapReaderFactory:PackedCMapReaderFactory,StandardFontDataFactory:PackedStandardFontDataFactory,useWorkerFetch:false,cMapPacked:true});
   const cancel=()=>{task.destroy().catch(()=>{})};signal?.addEventListener('abort',cancel,{once:true});
   try{const doc=await task.promise;if(doc.numPages>30)throw Error('Максимум 30 страниц');let bytes=0;
    for(let i=1;i<=doc.numPages;i++){abortCheck(signal);onProgress(`Страница ${i}/${doc.numPages}`);const p=await doc.getPage(i),dpi=Number(o.dpi)||150,v=p.getViewport({scale:dpi/72}),c=canvas(Math.ceil(v.width),Math.ceil(v.height),policy);
@@ -145,14 +147,8 @@ export async function convertFile(file,type,target,options={},onResult=()=>{},on
  if(type==='SVG'){
   const png=await svgRaster(file,o,policy,signal),r=await waitWorker(await png.arrayBuffer(),'PNG',target,{...o,resize:0},policy,signal);r.metadata.note='Векторный SVG растеризован; исходный растровый ICC отсутствует.';onResult(resultFile(r,`${base}.${EXT[target]}`));return
  }
- const raw=await file.arrayBuffer(),info=imageInfo(new Uint8Array(raw),type);
- // Reject unsafe declared image sizes before invoking the WASM decoder.
- if((info.bits||[]).some(b=>b>8)){
-  if(type==='PNG'&&target==='PDF'&&info.bits[0]===16){if(o.resize&&Math.max(info.width,info.height)>Number(o.resize))throw Error('Для исходного 16-битного PNG выберите размер «Оригинал».');abortCheck(signal);onProgress(info.width+'×'+info.height+', точное встраивание 16 бит в PDF');const r=await waitWorker(raw,type,target,o,policy,signal);abortCheck(signal);onResult(resultFile(r,base+'.pdf'));return}
-  throw Error('Для 16-битного/HDR исходника этот выходной формат пока не поддерживается без потери точности.');
- }
- planSize(info,o,policy);abortCheck(signal);onProgress(`${info.width}×${info.height}, локальный кодек`);
- const r=await waitWorker(raw,type,target,o,policy,signal);
+ onProgress('Читаем исходное изображение в локальном worker');
+ const r=await waitWorker(file,type,target,o,policy,signal,onProgress);
  abortCheck(signal);onResult(resultFile(r,`${base}.${EXT[target]}`));
 }
 export {inspectFile,limits};

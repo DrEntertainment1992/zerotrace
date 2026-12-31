@@ -1,4 +1,5 @@
-import {detectBytes,MAX_FILE} from './formats.js?v=007';
+import {detectBytes,limits} from './formats.js?v=007';
+import {checkConverterSize} from './converter-limits.mjs?v=017';
 const textTypes={csv:'CSV',tsv:'TSV',json:'JSON',txt:'TXT',html:'HTML',htm:'HTML'};
 const textChoices=['TXT','CSV','TSV','JSON','HTML'];
 const ext=name=>name.split('.').pop().toLowerCase();
@@ -16,12 +17,13 @@ async function zipType(file){
  if(names.has('xl/workbook.xml')&&!names.has('word/document.xml'))return 'XLSX';
  return 'ZIP';
 }
-export async function inspectInput(file){
- if(!file.size)throw Error('Пустой файл');if(file.size>MAX_FILE)throw Error('Файл больше 30 МБ');
+export async function inspectInput(file,policy=limits()){
+ checkConverterSize(file.size,undefined,policy);
  const b=new Uint8Array(await file.slice(0,Math.min(file.size,16384)).arrayBuffer());
  const magic=detectBytes(b,'');
- if(magic==='ZIP')return {type:await zipType(file),method:'структура архива'};
- if(magic!=='Неизвестный')return {type:magic,method:'сигнатура'};
+ if(magic==='ZIP'){checkConverterSize(file.size,'ZIP',policy);return {type:await zipType(file),method:'структура архива'}}
+ if(magic!=='Неизвестный'){checkConverterSize(file.size,magic,policy);return {type:magic,method:'сигнатура'}}
+ checkConverterSize(file.size,'TXT',policy);
  let content;try{content=new TextDecoder('utf-8',{fatal:true}).decode(b,{stream:b.length<file.size})}catch{return {type:null,choices:[]}}
  if(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(content))return {type:null,choices:[]};
  const declared=textTypes[ext(file.name)];if(declared)return {type:declared,method:'расширение и UTF-8'};
