@@ -1,4 +1,4 @@
-import {isDwgSizeAllowed} from './limits.mjs?v=0129';
+import {isDwgSizeAllowed} from './limits.mjs?v=01210';
 import {labelLayout,LABEL_REFERENCE_PX,sheetLabels} from './labels.mjs?v=0127';
 import {relativePoint,screenBounds,fitCamera,initialRegion,hitRegion,dragRegion,regionBounds} from './camera.mjs?v=0124';
 // Local, read-only top-view camera. Original input is never edited or uploaded.
@@ -50,7 +50,7 @@ function draw(){
  if(frame){const [x0,y0,x1,y1]=screenBounds(frame.bounds,app);ctx.beginPath();ctx.rect(x0-.75,y0-.75,x1-x0+1.5,y1-y0+1.5);ctx.clip()}
  ctx.save();ctx.translate(w/2+cx,h/2+cy);ctx.rotate(app.rotation*Math.PI/2);ctx.scale(s,-s);
  ctx.lineWidth=1/s;ctx.lineJoin='round';ctx.lineCap='round';
- for(const g of app.paths){if(app.visible.get(g.layer)===false)continue;ctx.strokeStyle=g.color;if(g.fill){ctx.fillStyle=g.color;ctx.fill(g.path)}else ctx.stroke(g.path)}
+ for(const g of app.paths){if(app.visible.get(g.layer)===false)continue;if(g.bounds){const b=screenBounds(g.bounds,app);if(b[2]<-2||b[3]<-2||b[0]>w+2||b[1]>h+2)continue}ctx.strokeStyle=g.color;if(g.fill){ctx.fillStyle=g.color;ctx.fill(g.path)}else ctx.stroke(g.path)}
  ctx.restore();
  const layout=labelLayout(currentLabels(),app,(line,size)=>{ctx.font=size+'px system-ui, sans-serif';ctx.textAlign='left';ctx.textBaseline='alphabetic';const m=ctx.measureText(line);return {width:m.width,ascent:m.actualBoundingBoxAscent||size*.8,descent:m.actualBoundingBoxDescent||0}});
  for(const a of layout.items){const {t,x,y,size,lines,angle,align,dy,widthFactor,lineHeight}=a,ratio=size/LABEL_REFERENCE_PX;
@@ -76,7 +76,8 @@ function zoom(f,x=app.width/2,y=app.height/2){
 }
 function ready(data){
  app.data=data;app.frames=data.frames??[];app.selectedFrame=-1;renderFrames();const [x0,y0,x1,y1]=data.bounds;app.ox=(x0+x1)/2;app.oy=(y0+y1)/2;
- app.paths=data.groups.map(g=>{const path=new Path2D(),v=g.data;let move=true;for(let i=0;i<v.length;i+=2){if(!Number.isFinite(v[i])){if(g.fill&&!move)path.closePath();move=true;continue}const x=v[i]-app.ox,y=v[i+1]-app.oy;if(move)path.moveTo(x,y);else path.lineTo(x,y);move=false}return {layer:g.layer,color:g.color,fill:g.fill,path}});
+ app.paths=[];let lastFill=null;for(const g of data.groups){const join=g.fill&&lastFill&&lastFill.layer===g.layer&&lastFill.color===g.color;const path=join?lastFill.path:new Path2D(),v=g.data;let move=true;for(let i=0;i<v.length;i+=2){if(!Number.isFinite(v[i])){if(g.fill&&!move)path.closePath();move=true;continue}const x=v[i]-app.ox,y=v[i+1]-app.oy;if(move)path.moveTo(x,y);else path.lineTo(x,y);move=false}if(join){const a=lastFill.bounds,b=g.bounds;a[0]=Math.min(a[0],b[0]);a[1]=Math.min(a[1],b[1]);a[2]=Math.max(a[2],b[2]);a[3]=Math.max(a[3],b[3])}
+  else{const item={layer:g.layer,color:g.color,fill:g.fill,path,bounds:g.bounds};app.paths.push(item);lastFill=g.fill?item:null}}
  app.visible=new Map(data.layers.map(l=>[l.name,l.visible]));
  app.data.groups=[]; // Path2D owns rendered geometry; discard the extra arrays.
  $('idle').hidden=true;$('workspace').hidden=false;$('pick-text').textContent='Открыть другой DWG';$('filename').textContent=app.file.name;
@@ -100,7 +101,7 @@ async function open(file){
   const header=new TextDecoder().decode(await file.slice(0,6).arrayBuffer());
   if(token!==app.generation)return;
   if(!/^AC10(?:09|12|14|15|18|21|24|27|32)$/.test(header))throw Error('Это не поддерживаемый DWG');
-  const worker=new Worker(new URL('./worker.mjs?v=0129',import.meta.url),{type:'module'});app.worker=worker;
+  const worker=new Worker(new URL('./worker.mjs?v=01210',import.meta.url),{type:'module'});app.worker=worker;
   app.timer=setTimeout(()=>{if(token===app.generation){clear();status('Превышено время обработки. Попробуйте меньший чертёж.',true)}},30000);
   worker.onmessage=({data:r})=>{if(token!==app.generation)return;if(r.status){status(r.status);return}finishWorker();if(r.error){clear();status(r.error,true);return}try{ready(r.data)}catch(e){clear();status('Не удалось отрисовать чертёж: '+e.message,true)}};
   worker.onerror=()=>{if(token===app.generation){clear();status('Не удалось запустить CAD-движок. Попробуйте другой браузер.',true)}};

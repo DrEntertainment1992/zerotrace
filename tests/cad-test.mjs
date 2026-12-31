@@ -55,6 +55,36 @@ test('CAD expanded object limits show actual counts, not a misleading single num
 test('CAD geometry expands 150000 lines without the old 250000 vertex ceiling',()=>{
  const lines=Array.from({length:150000},(_,i)=>e('LINE',{startPoint:p(i%500,Math.floor(i/500)),endPoint:p(i%500+.5,Math.floor(i/500)+.5)}));
  const g=geometry(db(lines));assert.equal(g.drawn,150000);assert.equal(g.vertices,300000);
- assert.equal(g.groups[0].data.length,900000);
+ assert.equal(g.groups.reduce((n,g)=>n+g.data.length,0),900000);
  assert.deepEqual(g.bounds,[0,0,499.5,299.5]);
+});
+
+test('CAD packed complete paths preserve all coordinates and bounds across chunk boundaries',async()=>{
+ const {PackedGeometry,CHUNK_PAIRS,geometryBoundsInclude}=await import('../cad/packed.mjs');
+ const pg=new PackedGeometry(),attrs={layer:'0',color:'#fff',fill:false};
+ const count=CHUNK_PAIRS+17;
+ for(let i=0;i<count;i++){
+  const {chunk,start}=pg.reserve('test',attrs,2);
+  chunk.data.set([i,0,i+.5,1,NaN,NaN],start);geometryBoundsInclude(chunk.bounds,i,0);geometryBoundsInclude(chunk.bounds,i+.5,1);
+ }
+ const groups=pg.finish();assert(groups.length>1);assert.equal(groups.reduce((n,g)=>n+g.data.length,0),count*6);
+ let i=0;
+ for(const g of groups){assert.equal(g.bounds[0],i);for(let n=0;n<g.data.length;n+=6){assert.deepEqual([...g.data.subarray(n,n+6)],[i,0,i+.5,1,NaN,NaN]);i++}assert.equal(g.bounds[2],i-.5)}
+ assert.equal(i,count);
+});
+test('CAD expanded dense geometry retains over 500000 exact vertices',()=>{
+ const block={name:'detail',basePoint:p(0,0),entities:[e('CIRCLE',{center:p(1,1),radius:1})]};
+ const entries=Array.from({length:12000},(_,i)=>e('INSERT',{name:'detail',insertionPoint:p(i%200,Math.floor(i/200)*3)}));
+ const g=geometry(db(entries,[block]));assert.equal(g.drawn,12000);assert.equal(g.vertices,12000*97);assert.equal(g.groups.reduce((n,g)=>n+g.data.length,0),12000*98*2);
+ assert.deepEqual(g.bounds,[0,0,201,179]);
+});
+test('CAD expanded budgets still reject oversized geometry and buffer allocation',async()=>{
+ const {MAX_DWG_VERTICES}=await import('../cad/limits.mjs');
+ const {PackedGeometry,MAX_PACKED_BYTES}=await import('../cad/packed.mjs');
+ assert.equal(MAX_DWG_VERTICES,2000000);
+ const pg=new PackedGeometry();pg.allocate(MAX_PACKED_BYTES);
+ assert.throws(()=>pg.allocate(1),/памяти/);
+ const block={name:'detail',basePoint:p(0,0),entities:[e('CIRCLE',{center:p(1,1),radius:1})]};
+ const entries=Array.from({length:Math.floor(MAX_DWG_VERTICES/97)+1},(_,i)=>e('INSERT',{name:'detail',insertionPoint:p(i%200,Math.floor(i/200)*3)}));
+ assert.throws(()=>geometry(db(entries,[block])),/предел геометрии/);
 });

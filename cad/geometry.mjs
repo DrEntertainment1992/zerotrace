@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Bounded 2D model-space preview; no HTML/SVG or external references.
-import {MAX_DWG_VERTICES as MAX_VERTICES,MAX_DWG_VISITS as MAX_VISITS,MAX_DWG_TEXT as MAX_TEXT} from './limits.mjs?v=0129';
-const PI=Math.PI,TAU=2*PI;
+import {PackedGeometry,geometryBoundsInclude} from './packed.mjs?v=01210';
+import {MAX_DWG_VERTICES as MAX_VERTICES,MAX_DWG_VISITS as MAX_VISITS,MAX_DWG_TEXT as MAX_TEXT} from './limits.mjs?v=01210';
+const PI=Math.PI,TAU=2*PI,MAX_POLYLINE_VERTICES=500000;
 const id=[1,0,0,1,0,0];
 const number=x=>typeof x==='number'&&Number.isFinite(x)&&Math.abs(x)<=1e13;
 const pt=x=>x&&number(x.x)&&number(x.y);
@@ -15,7 +16,7 @@ function ellipse(c,ux,uy,vx,vy,a=0,b=TAU){
 }
 function arc(c,r,a,b){return r>0?ellipse(c,r,0,0,r,a,b):[]}
 function polyline(v,closed){
- if(!Array.isArray(v)||v.length>MAX_VERTICES)throw Error('Слишком много вершин полилинии');
+ if(!Array.isArray(v)||v.length>MAX_POLYLINE_VERTICES)throw Error('Слишком много вершин полилинии');
  if(!v.every(pt))return [];
  const out=v.length?[v[0]]:[],n=v.length-(closed?0:1);
  for(let i=0;i<n;i++){
@@ -25,7 +26,7 @@ function polyline(v,closed){
    const theta=4*Math.atan(bulge),off=d*(1-bulge*bulge)/(4*bulge),c={x:(p.x+q.x)/2-dy/d*off,y:(p.y+q.y)/2+dx/d*off},r=Math.hypot(p.x-c.x,p.y-c.y),a=Math.atan2(p.y-c.y,p.x-c.x),steps=Math.min(96,Math.max(2,Math.ceil(Math.abs(theta)/(PI/48))));
    for(let j=1;j<steps;j++){const t=a+theta*j/steps;out.push({x:c.x+r*Math.cos(t),y:c.y+r*Math.sin(t)})}out.push(q);
   }
-  if(out.length>MAX_VERTICES)throw Error('Слишком много сегментов полилинии');
+  if(out.length>MAX_POLYLINE_VERTICES)throw Error('Слишком много сегментов полилинии');
  }
  return out;
 }
@@ -52,14 +53,14 @@ export function geometry(db){
  const blocks=new Map((db.tables?.BLOCK_RECORD?.entries??[]).map(b=>[String(b.name).toLowerCase(),b]));
  const layersMap=new Map((db.tables?.LAYER?.entries??[]).map(l=>[l.name,{name:String(l.name).slice(0,240),color:color(l.colorIndex,l.colorIndex===256?l.color:undefined),visible:!l.off&&!l.frozen,index:l.colorIndex}]));
  const all=[...layersMap.values()];if(all.length>1500)throw Error('Слишком много слоёв');
- const group=new Map(),texts=[],warnings=new Map(),bounds=[Infinity,Infinity,-Infinity,-Infinity];let vertices=0,visits=0,drawn=0;
+ const group=new PackedGeometry(),texts=[],warnings=new Map(),bounds=[Infinity,Infinity,-Infinity,-Infinity];let vertices=0,visits=0,drawn=0;
  function warn(t){warnings.set(t,(warnings.get(t)||0)+1)}
  function layer(name){name=String(name??'0');if(!layersMap.has(name)){if(all.length>=1500)throw Error('Слишком много слоёв');const l={name:name.slice(0,240),color:aci[7],visible:true,index:7};layersMap.set(name,l);all.push(l)}return layersMap.get(name)}
  function extend(p){if(!pt(p))throw Error('Координаты вне безопасного диапазона');bounds[0]=Math.min(bounds[0],p.x);bounds[1]=Math.min(bounds[1],p.y);bounds[2]=Math.max(bounds[2],p.x);bounds[3]=Math.max(bounds[3],p.y)}
  function path(list,m,l,c,fill=false){
   if(list.length<2)return false;vertices+=list.length;if(vertices>MAX_VERTICES)throw Error('Чертёж превышает предел геометрии: '+vertices.toLocaleString('ru-RU')+' вершин из '+MAX_VERTICES.toLocaleString('ru-RU'));
-  const key=JSON.stringify([l.name,c,fill]);let g=group.get(key);if(!g){g={layer:l.name,color:c,fill,data:[]};group.set(key,g)}
-  for(const p of list){const q=transform(m,p);extend(q);g.data.push(q.x,q.y)}g.data.push(NaN,NaN);return true;
+  const key=JSON.stringify([l.name,c,fill]),{chunk:g,start}=group.reserve(key,{layer:l.name,color:c,fill},list.length);let at=start;
+  for(const p of list){const q=transform(m,p);extend(q);geometryBoundsInclude(g.bounds,q.x,q.y);g.data[at++]=q.x;g.data[at++]=q.y}g.data[at++]=NaN;g.data[at]=NaN;return true;
  }
  function walk(e,m=id,parentLayer='0',parentColor=aci[7],depth=0,stack=new Set()){
   if(++visits>MAX_VISITS)throw Error('Превышен предел раскрытых элементов: '+visits.toLocaleString('ru-RU')+' из '+MAX_VISITS.toLocaleString('ru-RU'));
@@ -128,6 +129,6 @@ export function geometry(db){
  const model=blocks.get('*model_space')?.entities??db.entities??[];
  for(const e of model)walk(e);
  if(!drawn||!bounds.every(Number.isFinite))throw Error('Нет поддерживаемой 2D-геометрии в пространстве модели');
- let groups=[...group.values()].map(g=>({...g,data:Float64Array.from(g.data)}));
+ const groups=group.finish();
  return {groups,texts,layers:all.map(({name,color,visible})=>({name,color,visible})),bounds,drawn,vertices,total:model.length,warnings:[...warnings].map(([type,count])=>({type,count}))};
 }

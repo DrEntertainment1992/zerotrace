@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {createModule,LibreDwg} from './vendor/libredwg-web.mjs';
-import {geometry} from './geometry.mjs?v=0129';
+import {geometry} from './geometry.mjs?v=01210';
 const HEADER=/^AC10(?:09|12|14|15|18|21|24|27|32)$/;
-import {isDwgSizeAllowed,validateNativeCounts} from './limits.mjs?v=0129';
+import {isDwgSizeAllowed,validateNativeCounts} from './limits.mjs?v=01210';
 export function validateInput(bytes){
  if(!(bytes instanceof Uint8Array)||!isDwgSizeAllowed(bytes.length))throw Error('Размер файла должен быть до 10 МиБ');
  const version=String.fromCharCode(...bytes.slice(0,6));
