@@ -17,3 +17,24 @@ test('WAV → MP3/OGG and MP3/OGG → WAV',async()=>{const c=await create();for(
 test('MP4 → WebM → MP4, audio, GIF',async()=>{const c=await create();const [webm]=await transcodeMedia(c,{input:video,type:'MP4',target:'WebM',name:'sample.mp4'});assert.equal(detectBytes(webm.bytes,webm.name),'WebM');const [mp4]=await transcodeMedia(c,{input:webm.bytes,type:'WebM',target:'MP4',name:webm.name});assert.equal(detectBytes(mp4.bytes,mp4.name),'MP4');for(const t of ['WAV','GIF']){const [r]=await transcodeMedia(c,{input:video,type:'MP4',target:t,name:'sample.mp4'});assert.equal(detectBytes(r.bytes,r.name),t);assert.ok(Math.abs(r.metadata.duration-1)<.15)}});
 test('invalid input and result budget rejected',async()=>{const c=await create();await assert.rejects(transcodeMedia(c,{input:Uint8Array.of(0,1,2),type:'WAV',target:'MP3',name:'bad.wav'}),/контейнер/);await assert.rejects(transcodeMedia(c,{input:wave,type:'WAV',target:'MP3',name:'a.wav',remaining:1}),/места/)});
 process.on('exit',()=>{});test.after(async()=>fs.rm(dir,{recursive:true,force:true}));
+
+import {exportVideo} from '../video-export.mjs';
+import {splitClip,trimClip,locateClip,validateTimeline,outputSize} from '../video-timeline.mjs';
+test('video timeline split, move, trim, duration and guards',()=>{
+ const clips=[{source:0,start:0,end:1000}];const split=splitClip(clips,400);assert.deepEqual(split.map(c=>[c.start,c.end]),[[0,400],[400,1000]]);
+ assert.equal(locateClip(split,450).sourceTime,450);
+ const cut=trimClip(split,1,500,950,1000);assert.equal(validateTimeline(cut,[1000],true),850);
+ assert.equal(splitClip(clips,10),null);assert.throws(()=>validateTimeline([{source:0,start:0,end:3000}],[1000],true));
+ assert.deepEqual(outputSize(1080,1920),{width:720,height:1280});
+});
+test('local MP4 editing exports reordered cut fragments, including muted sound',async()=>{
+ const c=await create(),r=await exportVideo(c,{inputs:[video],clips:[{source:0,start:500,end:1000,mute:true},{source:0,start:0,end:300}],width:128,height:96,mobile:true});
+ assert.equal(detectBytes(r.bytes),'MP4');assert.ok(Math.abs(r.duration-.8)<.15);assert.equal(r.width,128);
+});
+test('video editor accepts two sources and adds silence to a soundless clip',async()=>{
+ const c=await create();c.FS.writeFile('src.mp4',video);
+ c.reset();assert.equal(await c.exec('-v','error','-i','src.mp4','-an','-c:v','copy','silent.mp4'),0);
+ const silent=c.FS.readFile('silent.mp4').slice();c.FS.unlink('src.mp4');c.FS.unlink('silent.mp4');
+ const r=await exportVideo(c,{inputs:[video,silent],clips:[{source:1,start:0,end:450},{source:0,start:400,end:900}],width:128,height:96,mobile:true});
+ assert.equal(detectBytes(r.bytes),'MP4');assert.ok(Math.abs(r.duration-.95)<.15)
+});

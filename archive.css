@@ -31,3 +31,7 @@
 /* Five tool tabs: keep readable labels even on narrow devices. */
 .tool-tabs,.cad-tabs{width:min(100%,560px)}
 @media(max-width:540px){.tool-tabs,.cad-tabs{font-size:clamp(10px,2.9vw,13px)}.tool-tabs a{padding:10px 3px}}
+/* Six tools. On narrow screens the strip scrolls independently of the page. */
+.tool-tabs,.cad-tabs{width:min(100%,640px);overflow-x:auto;scrollbar-width:none}
+.tool-tabs::-webkit-scrollbar{display:none}
+@media(max-width:540px){.tool-tabs,.cad-tabs{font-size:clamp(10px,2.7vw,12px);gap:2px}.tool-tabs a{flex:1 0 auto;padding:10px 4px}}

@@ -5,9 +5,9 @@ const mime={MP3:'audio/mpeg',WAV:'audio/wav',OGG:'audio/ogg',MP4:'video/mp4',Web
 const audioTypes=new Set(['MP3','WAV','OGG']);
 const probeFields='format=duration:stream=index,codec_type,width,height,duration,codec_name,pix_fmt,channels,sample_rate,avg_frame_rate,nb_frames,color_space,color_transfer,color_primaries';
 const num=x=>Number(x)||0;
-function duration(p){return Math.max(0,num(p.format?.duration),...(p.streams||[]).map(s=>num(s.duration)))}
-function fps(s){const [n,d]=(s.avg_frame_rate||'0/0').split('/').map(Number);return d?n/d:0}
-async function probe(core,file,format){
+export function duration(p){return Math.max(0,num(p.format?.duration),...(p.streams||[]).map(s=>num(s.duration)))}
+export function fps(s){const [n,d]=(s.avg_frame_rate||'0/0').split('/').map(Number);return d?n/d:0}
+export async function probe(core,file,format){
  const stdout=[];let stderr='';
  core.setLogger(e=>{if(e.type==='stdout')stdout.push(e.message);else if(stderr.length<1200)stderr+=e.message+'\n'});
  core.reset();core.setTimeout(15000);

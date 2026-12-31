@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createCapture} from '../capture.js';
 
-test('five tools use the same capture markup, assets, and stage size',()=>{
- const files=['convert.html','merge.html','pdf-edit.html','archive.html','cad.html'];
+test('six tools use the same capture markup, assets, and stage size',()=>{
+ const files=['convert.html','merge.html','pdf-edit.html','archive.html','cad.html','video-edit.html'];
  const visuals=files.map(file=>{
   const html=readFileSync(new URL('../'+file,import.meta.url),'utf8');
   assert.match(html,/capture\.css\?v=0155/);
