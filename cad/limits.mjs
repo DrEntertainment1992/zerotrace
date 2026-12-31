@@ -6,7 +6,7 @@ export function isDwgSizeAllowed(size){
 }
 
 // Expanded geometry budgets remain finite; the WASM heap and worker deadline are unchanged.
-export const MAX_DWG_ENTITIES=150000;
+export const MAX_DWG_ENTITIES=200000;
 export const MAX_DWG_OBJECTS=250000;
 export const MAX_DWG_VERTICES=2000000;
 export const MAX_DWG_VISITS=500000;

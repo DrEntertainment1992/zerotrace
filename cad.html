@@ -11,7 +11,7 @@
 </defs></svg>
 <header><a href="./" class="logo"><svg><use href="#logo"/></svg><span>zerotrace<span class="dot">.</span></span></a><a href="privacy.html" class="live">Приватность</a></header>
 <main><section class="studio cad-studio">
-<nav class="tool-tabs cad-tabs" aria-label="Инструменты"><a href="convert.html?v=012">Конвертер</a><a href="archive.html?v=012">Архивы</a><a href="cad.html?v=01211" aria-current="page">CAD</a></nav>
+<nav class="tool-tabs cad-tabs" aria-label="Инструменты"><a href="convert.html?v=012">Конвертер</a><a href="archive.html?v=012">Архивы</a><a href="cad.html?v=01212" aria-current="page">CAD</a></nav>
 <div class="studio-heading"><h1>Чертежи</h1><p>DWG · 2D · выберите чертёж из «Файлов»</p></div>
 <div class="cad-idle" id="idle" aria-hidden="true"><div class="cad-blueprint"><svg viewBox="0 0 120 90"><path d="M12 12h96v66H12z M44 12v66 M44 47h64 M12 56h32 M70 47v31 M18 18h20v30H18z M76 52h26v20H76z M6 6h108v78H6z" stroke-width="1.5"/><path d="M12 5h96M5 12v66" stroke-dasharray="3 3"/></svg><span>DWG</span></div></div>
 <label id="pick" for="dwg-file" class="submit archive-pick" role="button" tabindex="0" aria-label="Открыть DWG"><span id="pick-text">+ Открыть DWG</span></label><input id="dwg-file" type="file" hidden>
@@ -28,7 +28,7 @@
 <button class="secondary" id="download-original">Скачать исходный DWG</button>
 <details class="faq" id="warnings"><summary id="warning-title">Ограничения просмотра</summary><p>Этот экспериментальный просмотрщик не заменяет AutoCAD. Текст отображается системным шрифтом, штриховки и сложные элементы могут быть неполными. Измерения и редактирование не поддерживаются.</p><div id="warning-list"></div></details>
 </section>
-<details class="faq"><summary>Форматы и безопасность</summary><p>Бета-версия читает геометрию модели DWG в отдельном рабочем потоке. Лимит 10 МиБ на телефоне и ПК, до 150 000 элементов DWG, 250 000 объектов и 2 000 000 уникальных вершин в памяти. Повторяющиеся сложные блоки хранятся один раз; на малом масштабе используется кэш изображения, при приближении — векторная геометрия. Сложные чертежи могут превысить доступную память даже при меньшем размере файла. Без загрузки файлов на сервер или сетевых шрифтов. Ограничения на память и время не гарантируют отсутствие ошибок стороннего декодера. Открывайте только доверенные чертежи. Не поддерживаются листы, 3D-тела, внешние ссылки и точное оформление. <a href="cad/vendor/SOURCE.md">Исходники и лицензия CAD (GPL-3.0)</a>.</p></details>
+<details class="faq"><summary>Форматы и безопасность</summary><p>Бета-версия читает геометрию модели DWG в отдельном рабочем потоке. Лимит 10 МиБ на телефоне и ПК, до 200 000 элементов DWG, 250 000 объектов и 2 000 000 уникальных вершин в памяти. Повторяющиеся сложные блоки хранятся один раз; на малом масштабе используется кэш изображения, при приближении — векторная геометрия. Сложные чертежи могут превысить доступную память даже при меньшем размере файла. Без загрузки файлов на сервер или сетевых шрифтов. Ограничения на память и время не гарантируют отсутствие ошибок стороннего декодера. Открывайте только доверенные чертежи. Не поддерживаются листы, 3D-тела, внешние ссылки и точное оформление. <a href="cad/vendor/SOURCE.md">Исходники и лицензия CAD (GPL-3.0)</a>.</p></details>
 </section></main>
-<footer><span><svg><use href="#lock"/></svg> Файлы остаются на устройстве</span><span class="foot-links"><a href="licenses.html">Лицензии</a><span>v0.12.11 · beta</span></span></footer>
-<script type="module" src="cad/viewer.mjs?v=01211"></script></body></html>
+<footer><span><svg><use href="#lock"/></svg> Файлы остаются на устройстве</span><span class="foot-links"><a href="licenses.html">Лицензии</a><span>v0.12.12 · beta</span></span></footer>
+<script type="module" src="cad/viewer.mjs?v=01212"></script></body></html>

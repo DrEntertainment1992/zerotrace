@@ -45,10 +45,11 @@ test('CAD identical input limits for mobile, desktop, worker and decoder',async(
 
 test('CAD expanded object limits show actual counts, not a misleading single number',async()=>{
  const {MAX_DWG_ENTITIES,MAX_DWG_OBJECTS,validateNativeCounts}=await import('../cad/limits.mjs');
- assert.equal(MAX_DWG_ENTITIES,150000);assert.equal(MAX_DWG_OBJECTS,250000);
+ assert.equal(MAX_DWG_ENTITIES,200000);assert.equal(MAX_DWG_OBJECTS,250000);
  assert.doesNotThrow(()=>validateNativeCounts(100000,180000));
+ assert.doesNotThrow(()=>validateNativeCounts(177208,181790));
  assert.doesNotThrow(()=>validateNativeCounts(MAX_DWG_ENTITIES,MAX_DWG_OBJECTS));
- assert.throws(()=>validateNativeCounts(150001,100000),/150[\s\u00a0]001/);
+ assert.throws(()=>validateNativeCounts(200001,200001),/200[\s\u00a0]001/);
  assert.throws(()=>validateNativeCounts(100000,250001),/250[\s\u00a0]001/);
  assert.throws(()=>validateNativeCounts(NaN,100),/количество/);
 });

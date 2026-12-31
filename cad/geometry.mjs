@@ -2,7 +2,7 @@
 // Bounded 2D model-space preview; no HTML/SVG or external references.
 import {PackedGeometry,geometryBoundsInclude,MAX_PACKED_BYTES} from './packed.mjs?v=01210';
 import {isTemplateBlock,transformBounds,MAX_INSTANCES,MAX_TEMPLATES} from './instances.mjs?v=01211';
-import {MAX_DWG_VERTICES as MAX_VERTICES,MAX_DWG_VISITS as MAX_VISITS,MAX_DWG_TEXT as MAX_TEXT} from './limits.mjs?v=01210';
+import {MAX_DWG_VERTICES as MAX_VERTICES,MAX_DWG_VISITS as MAX_VISITS,MAX_DWG_TEXT as MAX_TEXT} from './limits.mjs?v=01212';
 const PI=Math.PI,TAU=2*PI,MAX_POLYLINE_VERTICES=500000;
 const id=[1,0,0,1,0,0];
 const number=x=>typeof x==='number'&&Number.isFinite(x)&&Math.abs(x)<=1e13;
