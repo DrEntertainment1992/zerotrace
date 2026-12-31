@@ -21,3 +21,26 @@
 .cad-tool.text-tool{font-size:15px;font-weight:650}.cad-tool.text-tool[aria-pressed=true]{color:#fff;border-color:#94cfff;background:#35678b}.cad-expanded{overflow:hidden}.cad-canvas-wrap.is-expanded{position:fixed;z-index:999;inset:max(4px,env(safe-area-inset-top)) max(4px,env(safe-area-inset-right)) max(4px,env(safe-area-inset-bottom)) max(4px,env(safe-area-inset-left));height:auto;min-height:0;border-radius:12px}.cad-label-details{margin-top:14px;border-top:1px solid #d5e0eb;padding-top:12px}#label-search{width:100%;margin-top:10px;padding:8px;border:1px solid #aac5e06b;border-radius:8px;background:#fff9;font-size:16px}#label-results{font-size:12px;color:var(--muted);margin:7px 0}#labels-list{max-height:210px;overflow:auto;overscroll-behavior:contain}.cad-label-row{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid #d5e0eb;color:#25496c;font-size:12px;min-height:40px;padding:8px 3px;white-space:pre-wrap;overflow-wrap:anywhere}.cad-label-row:hover{background:#e2eef9}.cad-coordinates{flex-wrap:wrap;max-width:calc(100% - 24px)}@media(max-width:500px){.cad-view-description{display:none}.cad-tools{gap:6px;right:7px;top:7px}.cad-tool{width:42px;height:42px}}
 
 .cad-sheets{position:absolute;top:10px;left:10px;right:60px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;pointer-events:none}.cad-sheets select,.cad-sheets button{pointer-events:auto;background:#263a4bf0;color:#e8f4ff;border:1px solid #6f9abc7a;border-radius:9px;min-height:38px;padding:5px 8px;font-size:13px;font-weight:550;max-width:100%}.cad-sheets select{min-width:120px}.cad-sheets button[aria-pressed=true]{background:#35678b;border-color:#94cfff}.cad-sheets span,.cad-sheets p{color:#bed6ed;font-size:11px;background:#0e1928e0;padding:5px 8px;border-radius:7px;margin:0}.cad-sheets p{flex-basis:100%}#drawing.region-select{cursor:crosshair}@media(max-width:500px){.cad-sheets{top:7px;left:7px;right:56px;gap:4px}.cad-sheets select,.cad-sheets button{font-size:14px;min-height:40px;padding:5px 7px}.cad-sheets select{min-width:100px;max-width:100%}.cad-sheets span{display:none}}
+
+/* Separate physical canvas viewport from controls, even in iOS webview. */
+.cad-canvas-wrap{display:flex;flex-direction:column;justify-content:center;min-height:320px;position:relative}
+#drawing{position:absolute;left:0;right:0;top:66px;bottom:78px;width:100%;height:calc(100% - 144px);display:block}
+.cad-sheets{top:0;left:0;right:0;min-height:60px;padding:8px;align-content:center;background:#162434;gap:6px;max-height:70px;z-index:2}
+.cad-sheets p{position:absolute;top:62px;left:7px;max-width:calc(100% - 14px);pointer-events:none;z-index:2}
+.cad-tools{left:0;right:0;top:auto;bottom:0;padding:7px 8px;display:flex;flex-wrap:nowrap;justify-content:center;gap:8px;align-items:center;background:#162434;z-index:2}
+.cad-coordinates{bottom:59px;left:8px;z-index:3;max-width:calc(100% - 16px);font-size:11px}
+.cad-tool{width:44px;height:44px;min-width:36px;flex:none;line-height:1}
+#frame-select{flex:1;min-width:86px;max-width:220px}
+#region-apply{background:#356e99;color:white;border-color:#94cfff}
+.cad-canvas-wrap.is-expanded{background:#111b26;overflow:hidden}
+@media(max-width:500px){
+ .cad-canvas-wrap{min-height:370px;height:52vh}
+ .cad-sheets{padding:7px;gap:5px}
+ .cad-sheets select,.cad-sheets button{font-size:14px;min-height:44px}
+ .cad-sheets button{padding-inline:7px}
+ #frame-select{min-width:90px;max-width:180px}
+ .cad-tools{gap:6px;padding:7px 5px}
+ .cad-tool{width:44px;min-width:38px;flex:0 1 44px}
+ .cad-canvas-wrap.is-expanded{min-height:0}
+}
+@media(max-width:350px){.cad-tool{width:39px;min-width:34px}.cad-tools{gap:4px}#frame-select{max-width:140px}}
