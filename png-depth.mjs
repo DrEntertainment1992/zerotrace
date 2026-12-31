@@ -2,6 +2,7 @@
 // Original scanline samples never go through the 8-bit WASM decoder.
 import {Unzlib,zlibSync} from './vendor/fflate/fflate.mjs';
 import {standardSRGB} from './srgb-reference.js';
+import {readPNGExif,densityChunkData} from './png-exif.mjs?v=0145';
 const SIG=Uint8Array.of(137,80,78,71,13,10,26,10), enc=new TextEncoder(),MiB=1024**2;
 const table=Uint32Array.from({length:256},(_,i)=>{let c=i;for(let j=0;j<8;j++)c=c&1?0xedb88320^(c>>>1):c>>>1;return c>>>0});
 function crc(data){let c=0xffffffff;for(const b of data)c=table[(c^b)&255]^(c>>>8);return (c^0xffffffff)>>>0}
@@ -15,14 +16,17 @@ export function pngICC(p){const c=single(p,'iCCP');if(!c)return null;const zero=
 function channels(type){return ({0:1,2:3,4:2,6:4})[type]||0}
 export function inspect16(p,mobile=false){
  if(p.depth!==16||p.interlace!==0||!channels(p.color)||!p.width||!p.height||p.width>8192||p.height>8192||p.width*p.height>(mobile?4000000:8000000))throw Error('16-битный PNG с такой структурой требует SDR-копии');
- if(p.list.some(x=>['acTL','tRNS','eXIf'].includes(x.type)))throw Error('Этот HDR/16-битный PNG требует SDR-копии');
+ if(p.list.some(x=>['acTL','fcTL','fdAT'].includes(x.type)))throw Error('Анимированный 16-битный PNG (APNG) пока не поддерживается');
+ const exif=single(p,'eXIf'),phys=single(p,'pHYs'),trns=single(p,'tRNS');let dpi=dpiOf(p),derivedDensity=null,transparent=null;
+ if(exif){const d=readPNGExif(exif.data).dpi;if(d){if(dpi&&(Math.abs(d.x-dpi.x)>.06||Math.abs(d.y-dpi.y)>.06))throw Error('PNG: конфликт DPI в EXIF и pHYs');if(!dpi){derivedDensity=densityChunkData(d);const v=new DataView(derivedDensity.buffer);dpi={x:v.getUint32(0)*.0254,y:v.getUint32(4)*.0254}}}}
+ if(trns){const n=p.color===0?1:p.color===2?3:0;if(!n||trns.data.length!==n*2)throw Error('PNG: некорректная прозрачность tRNS');const v=new DataView(trns.data.buffer,trns.data.byteOffset,trns.data.byteLength);transparent=Array.from({length:n},(_,i)=>v.getUint16(i*2))}
  const profile=pngICC(p),c=single(p,'cICP'),master=single(p,'mDCv'),light=single(p,'cLLi');let cicp=null;
  if(c){const [primaries,transfer,matrix,range]=c.data;if(c.data.length!==4||!([1,9,12].includes(primaries)&&[1,13,16,18].includes(transfer)&&matrix===0&&range===1)||profile||![2,6].includes(p.color))throw Error('Неизвестный или неоднозначный HDR-профиль PNG');cicp={primaries,transfer};if(master&&master.data.length!==24||light&&light.data.length!==8)throw Error('Повреждены HDR-метаданные')}
  else if(master||light)throw Error('Не найдено цветовое пространство HDR');
  if(profile&&(p.color===0||p.color===4||String.fromCharCode(...profile.slice(16,20))!=='RGB '))throw Error('Цветовой профиль 16-битного PNG нельзя сохранить при цветном редактировании');const gamma=single(p,'gAMA'),chrom=single(p,'cHRM');
  if(!profile&&!cicp&&gamma&&(gamma.data.length!==4||Math.abs(new DataView(gamma.data.buffer,gamma.data.byteOffset,4).getUint32(0)-45455)>100))throw Error('Нестандартная гамма 16-битного PNG требует SDR-копии');
  if(!profile&&!cicp&&chrom){const v=new DataView(chrom.data.buffer,chrom.data.byteOffset,chrom.data.byteLength);if(chrom.data.length!==32||[31270,32900,64000,33000,30000,60000,15000,6000].some((n,i)=>Math.abs(v.getUint32(i*4)-n)>100))throw Error('Нестандартные основные цвета требуют SDR-копии')}
- return {profile,cicp,hdr:!!cicp&&[16,18].includes(cicp.transfer),dpi:dpiOf(p)};
+ return {profile,cicp,hdr:!!cicp&&[16,18].includes(cicp.transfer),dpi,derivedDensity,transparent};
 }
 const M1=2610/16384,M2=2523/32,C1=3424/4096,C2=2413/128,C3=2392/128,HA=.17883277,HB=.28466892,HC=.55991073;
 const clip=x=>Math.max(0,Math.min(1,x));const sRGB=x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4;
@@ -33,16 +37,16 @@ const matrices={1:[[1,0,0],[0,1,0],[0,0,1]],9:[[.6274039,.329283,.0433131],[.069
 export function overlayLinear(rgb,cicp){const l=rgb.map(n=>sRGB(n/255)),factor=cicp.transfer===16?203/10000:cicp.transfer===18?linearSample(.75,18):1;return matrices[cicp.primaries].map(row=>clip(factor*row.reduce((s,n,i)=>s+n*l[i],0)))}
 function paeth(a,b,c){const p=a+b-c,x=Math.abs(p-a),y=Math.abs(p-b),z=Math.abs(p-c);return x<=y&&x<=z?a:y<=z?b:c}
 export function decodeRows(p){const ch=channels(p.color),bpp=ch*(p.depth/8),stride=p.width*bpp+1;if(!ch||![8,16].includes(p.depth)||p.interlace||!Number.isSafeInteger(stride*p.height)||stride*p.height>70*MiB)throw Error('Неподдерживаемая структура растра');const idat=p.list.filter(c=>c.type==='IDAT').map(c=>c.data);if(!idat.length)throw Error('Нет пикселей PNG');const raw=decompress(idat,stride*p.height,true);for(let y=0;y<p.height;y++){const start=y*stride,f=raw[start];if(f>4)throw Error('Неизвестный PNG-фильтр');for(let x=1;x<stride;x++){const i=start+x,a=x>bpp?raw[i-bpp]:0,b=y?raw[i-stride]:0,c=y&&x>bpp?raw[i-stride-bpp]:0;raw[i]=(raw[i]+(f===1?a:f===2?b:f===3?((a+b)>>1):f===4?paeth(a,b,c):0))&255}raw[start]=0}return {raw,stride,ch}}
-export function make16(p,overlay,mobile=false){const {profile,dpi,cicp,hdr}=inspect16(p,mobile),q=parsePNG(overlay);if(q.width!==p.width||q.height!==p.height||q.depth!==8||![2,6].includes(q.color))throw Error('Некорректный слой правок');const a=decodeRows(p),b=decodeRows(q),gray=p.color===0||p.color===4,alpha=p.color===4||p.color===6,outputCh=alpha?4:3,stride=1+p.width*outputCh*2;
- const dst=gray?new Uint8Array(stride*p.height):a.raw,ad=new DataView(a.raw.buffer,a.raw.byteOffset,a.raw.byteLength),dd=new DataView(dst.buffer,dst.byteOffset,dst.byteLength);
+export function make16(p,overlay,mobile=false){const {profile,dpi,cicp,hdr,derivedDensity,transparent}=inspect16(p,mobile),q=parsePNG(overlay);if(q.width!==p.width||q.height!==p.height||q.depth!==8||![2,6].includes(q.color))throw Error('Некорректный слой правок');const a=decodeRows(p),b=decodeRows(q),gray=p.color===0||p.color===4,sourceAlpha=p.color===4||p.color===6,alpha=sourceAlpha||!!transparent,outputCh=alpha?4:3,stride=1+p.width*outputCh*2;
+ const dst=gray||transparent?new Uint8Array(stride*p.height):a.raw,ad=new DataView(a.raw.buffer,a.raw.byteOffset,a.raw.byteLength),dd=new DataView(dst.buffer,dst.byteOffset,dst.byteLength);
  for(let y=0;y<p.height;y++)for(let x=0;x<p.width;x++){
   const oi=y*a.stride+1+x*a.ch*2,di=y*stride+1+x*outputCh*2,mi=y*b.stride+1+x*b.ch,oa=b.ch===4?b.raw[mi+3]/255:1;
-  if(!gray&&oa===0)continue;const sa=alpha?ad.getUint16(oi+(a.ch-1)*2)/65535:1,da=oa+sa*(1-oa);
+  if(!gray&&!transparent&&oa===0)continue;const sa=sourceAlpha?ad.getUint16(oi+(a.ch-1)*2)/65535:transparent&&transparent.every((v,i)=>ad.getUint16(oi+i*2)===v)?0:1,da=oa+sa*(1-oa);
   const linear=cicp&&oa?overlayLinear([b.raw[mi],b.raw[mi+1],b.raw[mi+2]],cicp):null;
-  for(let k=0;k<3;k++){const old=ad.getUint16(oi+(gray?0:k)*2),top=b.raw[mi+k]*257;let result=old;if(oa){if(linear){const base=linearSample(old/65535,cicp.transfer),mixed=(linear[k]*oa+base*sa*(1-oa))/(da||1);result=Math.round(clip(codedSample(mixed,cicp.transfer))*65535)}else result=Math.round((top*oa+old*sa*(1-oa))/(da||1))}dd.setUint16(di+k*2,result)}if(alpha)dd.setUint16(di+6,oa===0?ad.getUint16(oi+(a.ch-1)*2):Math.round(da*65535));
+  for(let k=0;k<3;k++){const old=ad.getUint16(oi+(gray?0:k)*2),top=b.raw[mi+k]*257;let result=old;if(oa){if(linear){const base=linearSample(old/65535,cicp.transfer),mixed=(linear[k]*oa+base*sa*(1-oa))/(da||1);result=Math.round(clip(codedSample(mixed,cicp.transfer))*65535)}else result=Math.round((top*oa+old*sa*(1-oa))/(da||1))}dd.setUint16(di+k*2,result)}if(alpha)dd.setUint16(di+6,Math.round(da*65535));
  }
  const header=p.list[0].data.slice();header[9]=alpha?6:2;// cLLi is content-dependent and no longer valid after editing; mDCv describes mastering display.
- const keep=new Set(['iCCP','sRGB','gAMA','cHRM','pHYs','cICP','mDCv']);const output=join([SIG,chunk('IHDR',header),...p.list.filter(c=>keep.has(c.type)).map(c=>c.raw),chunk('IDAT',zlibSync(dst,{level:3})),chunk('IEND',new Uint8Array())]);if(output.length>60*MiB)throw Error('PNG превышает 60 МиБ');return {bytes:output,width:p.width,height:p.height,mime:'image/png',depth16:true,hdr,cicp:!!cicp,metadata:{sourceDpi:dpi,outputDpi:dpi,iccPresent:!!profile,iccPreserved:!!profile,sourceDepth:16}}
+ const keep=new Set(['iCCP','sRGB','gAMA','cHRM','pHYs','cICP','mDCv']);const output=join([SIG,chunk('IHDR',header),...p.list.filter(c=>keep.has(c.type)&&!(derivedDensity&&c.type==='pHYs')).map(c=>c.raw),...(derivedDensity?[chunk('pHYs',derivedDensity)]:[]),chunk('IDAT',zlibSync(dst,{level:3})),chunk('IEND',new Uint8Array())]);if(output.length>60*MiB)throw Error('PNG превышает 60 МиБ');return {bytes:output,width:p.width,height:p.height,mime:'image/png',depth16:true,hdr,cicp:!!cicp,metadata:{sourceDpi:dpi,outputDpi:dpi,iccPresent:!!profile,iccPreserved:!!profile,sourceDepth:16}}
 }
 // A native sRGB Canvas copy is not the original HDR encoding. Retain the
 // original PNG's physical density, when verified, and attach sRGB only to
