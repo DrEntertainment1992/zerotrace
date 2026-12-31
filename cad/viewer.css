@@ -68,3 +68,6 @@
 }
 /* The native sheet state must remain visible on small screens. */
 @media(max-width:500px){.cad-sheets span#frame-count{display:inline-block}}
+#focus-toggle{background:#356e99;color:#e8f4ff;border-color:#94cfff;white-space:nowrap}
+#focus-toggle[hidden]{display:none}
+@media(max-width:350px){.cad-sheets #focus-toggle{padding-inline:6px;font-size:12px}.cad-sheets #frame-count{font-size:10px;padding:4px}}
