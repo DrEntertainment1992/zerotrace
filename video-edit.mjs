@@ -1,12 +1,12 @@
 import {createCapture} from './capture.js?v=0155';
 import {inspectFile,limits} from './formats.js';
-import {VIDEO_MAX_FILES,VIDEO_MAX_CLIPS,VIDEO_MAX_BYTES,MIN_CLIP,timelineDuration,clipDuration,locateClip,splitClip,trimClip,validateTimeline,outputSize,projectLimit} from './video-timeline.mjs?v=016';
+import {VIDEO_MAX_FILES,VIDEO_MAX_CLIPS,VIDEO_MAX_BYTES,MIN_CLIP,timelineDuration,clipDuration,locateClip,splitClip,trimClip,validateTimeline,outputSize,projectLimit} from './video-timeline.mjs?v=0161';
 const $=id=>document.getElementById(id),capture=createCapture($('capture')),video=$('preview'),policy=limits(),MiB=1024**2;
 let sources=[],clips=[],undo=[],redo=[],current=0,selected=0,play=false,raf=0,seekEpoch=0,loading=false,busy=false,worker=null,workerTimer=null,resultURL=null,resultBlob=null,epoch=0;
 const note=t=>$('status').textContent=t;
 const fmt=t=>String(Math.floor(t/60000)).padStart(2,'0')+':'+(t/1000%60).toFixed(1).padStart(4,'0');
 const offset=i=>timelineDuration(clips.slice(0,i));
-const dims=()=>{const s=sources[clips[0]?.source];return s?outputSize(s.width,s.height):null};
+const dims=()=>{const s=sources[clips[0]?.source];return s?outputSize(s.width,s.height,Number($('resolution').value)):null};
 function cleanResult(){if(resultURL)URL.revokeObjectURL(resultURL);resultURL=resultBlob=null;$('result').hidden=true;$('download').removeAttribute('href')}
 function stop(){play=false;seekEpoch++;cancelAnimationFrame(raf);raf=0;video.pause();$('play').textContent='▶';$('play').setAttribute('aria-label','Воспроизвести')}
 function syncTime(){const total=timelineDuration(clips);$('scrub').max=String(total);$('scrub').value=String(Math.min(current,total));$('clock').textContent=fmt(current)+' / '+fmt(total)}
@@ -21,7 +21,7 @@ function controls(){
  $('open').disabled=locked;$('video-file').disabled=locked;$('clear').disabled=locked;$('add').disabled=locked||sources.length>=VIDEO_MAX_FILES||clips.length>=VIDEO_MAX_CLIPS;
  for(const id of ['play','scrub','split','remove','left','right','start','end','trim','start-here','end-here','mute'])$(id).disabled=locked||!c;
  $('left').disabled||=selected===0;$('right').disabled||=selected===clips.length-1;$('split').disabled||=clips.length>=VIDEO_MAX_CLIPS;
- $('undo').disabled=locked||!undo.length;$('redo').disabled=locked||!redo.length;$('export').disabled=locked||!clips.length||total>projectLimit(policy.mobile);$('cancel').hidden=!busy;
+ $('undo').disabled=locked||!undo.length;$('redo').disabled=locked||!redo.length;$('export').disabled=locked||!clips.length||total>projectLimit(policy.mobile);$('cancel').hidden=!busy;$('resolution').disabled=locked;
  for(const b of $('timeline').children)b.disabled=locked;
  const size=dims();$('export-details').textContent=size?'MP4 · '+size.width+' × '+size.height+' · 30 FPS · '+fmt(total)+' · SDR, перекодирование'+(total>projectLimit(policy.mobile)?' · сократите до '+projectLimit(policy.mobile)/1000+' с':''):'Добавьте видео для монтажа.';
  $('project-info').textContent=clips.length+' фрагм. · '+fmt(total)
@@ -108,13 +108,14 @@ $('end-here').onclick=()=>{const p=locateClip(clips,current);if(p?.index===selec
 $('mute').onchange=()=>commit(clips.map((c,i)=>i===selected?{...c,mute:$('mute').checked}:c),selected,current);
 $('undo').onclick=()=>restore(undo,redo);$('redo').onclick=()=>restore(redo,undo);
 function stopWorker(){worker?.terminate();worker=null;clearTimeout(workerTimer);workerTimer=null;busy=false;controls()}
+$('resolution').onchange=()=>{cleanResult();controls()};
 $('export').onclick=()=>{
  if(busy||loading)return;stop();cleanResult();const size=dims();
  try{validateTimeline(clips,sources.map(s=>s.duration),policy.mobile)}catch(e){note(e.message);return}
  busy=true;controls();note('Подготовка локального кодека…');
  // Do not load sources no longer referenced by the timeline.
  const used=[...new Set(clips.map(c=>c.source))],files=used.map(i=>sources[i].file),segments=clips.map(c=>({...c,source:used.indexOf(c.source)}));
- const w=new Worker(new URL('./video-edit-worker.mjs?v=016',import.meta.url),{type:'module'});worker=w;
+ const w=new Worker(new URL('./video-edit-worker.mjs?v=0161',import.meta.url),{type:'module'});worker=w;
  workerTimer=setTimeout(()=>{if(worker===w){stopWorker();note('Экспорт превысил 120 секунд. Попробуйте более короткий ролик.')}},120000);
  w.onerror=()=>{if(worker===w){stopWorker();note('Не удалось запустить локальный кодек.')}};
  w.onmessage=({data})=>{if(worker!==w)return;if(data.progress){note(data.progress);return}stopWorker();if(data.error){note(data.error);return}const r=data.result;resultBlob=new Blob([r.bytes],{type:'video/mp4'});resultURL=URL.createObjectURL(resultBlob);$('download').href=resultURL;$('result-info').textContent=r.width+' × '+r.height+' · '+r.duration.toFixed(2)+' с · '+(resultBlob.size/MiB).toFixed(2)+' МиБ';try{$('share').hidden=!navigator.canShare?.({files:[new File([resultBlob],'zerotrace-edit.mp4',{type:'video/mp4'})]})}catch{$('share').hidden=true}$('result').hidden=false;note('MP4 готов. Исходные видео не изменены.');$('result').scrollIntoView({block:'nearest'})};
@@ -122,7 +123,7 @@ $('export').onclick=()=>{
 };
 $('cancel').onclick=()=>{stopWorker();note('Экспорт отменён. Монтаж сохранён.')};
 $('share').onclick=async()=>{if(resultBlob)try{await navigator.share({files:[new File([resultBlob],'zerotrace-edit.mp4',{type:'video/mp4'})]})}catch(e){if(e.name!=='AbortError')note('Используйте кнопку «Скачать MP4».')}};
-function reset(){epoch++;stop();stopWorker();video.removeAttribute('src');video.load();sources.forEach(s=>{URL.revokeObjectURL(s.url);if(s.thumb)URL.revokeObjectURL(s.thumb)});sources=[];clips=[];undo=[];redo=[];current=selected=0;loading=false;cleanResult();capture.show([]);render();note('MP4, MOV, WebM · до 4 файлов · 30 МиБ суммарно')}
+function reset(){epoch++;stop();stopWorker();video.removeAttribute('src');video.load();sources.forEach(s=>{URL.revokeObjectURL(s.url);if(s.thumb)URL.revokeObjectURL(s.thumb)});sources=[];clips=[];undo=[];redo=[];current=selected=0;loading=false;cleanResult();capture.show([]);$('resolution').value='1080';render();note('MP4, MOV, WebM · до 4 файлов · 30 МиБ суммарно')}
 $('clear').onclick=reset;$('open').onclick=$('add').onclick=()=>{if(!loading&&!busy)$('video-file').click()};$('video-file').onchange=e=>add([...e.target.files]);
 $('pick').onkeydown=e=>{if((e.key==='Enter'||e.key===' ')&&!loading&&!busy){e.preventDefault();$('video-file').click()}};
 $('pick').ondragover=e=>{e.preventDefault();$('pick').classList.add('over')};$('pick').ondragleave=()=>$('pick').classList.remove('over');$('pick').ondrop=e=>{e.preventDefault();$('pick').classList.remove('over');add([...e.dataTransfer.files])};

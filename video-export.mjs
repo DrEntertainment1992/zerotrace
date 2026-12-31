@@ -1,6 +1,6 @@
 import {detectBytes} from './formats.js';
 import {probe,duration,fps} from './media-core.js?v=016';
-import {validateTimeline,VIDEO_MAX_FILES,VIDEO_MAX_BYTES,outputSize} from './video-timeline.mjs?v=016';
+import {validateTimeline,VIDEO_MAX_FILES,VIDEO_MAX_BYTES,outputSize} from './video-timeline.mjs?v=0161';
 const MiB=1024**2,sec=ms=>(ms/1000).toFixed(3);
 export async function exportVideo(core,{inputs,clips,mobile=false,width,height},progress=()=>{}){
  if(!Array.isArray(inputs)||!inputs.length||inputs.length>VIDEO_MAX_FILES)throw Error('До четырёх видео.');

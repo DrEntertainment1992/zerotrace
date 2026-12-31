@@ -25,7 +25,7 @@ test('video timeline split, move, trim, duration and guards',()=>{
  assert.equal(locateClip(split,450).sourceTime,450);
  const cut=trimClip(split,1,500,950,1000);assert.equal(validateTimeline(cut,[1000],true),850);
  assert.equal(splitClip(clips,10),null);assert.throws(()=>validateTimeline([{source:0,start:0,end:3000}],[1000],true));
- assert.deepEqual(outputSize(1080,1920),{width:720,height:1280});
+ assert.deepEqual(outputSize(1080,1920,720),{width:720,height:1280});
 });
 test('local MP4 editing exports reordered cut fragments, including muted sound',async()=>{
  const c=await create(),r=await exportVideo(c,{inputs:[video],clips:[{source:0,start:500,end:1000,mute:true},{source:0,start:0,end:300}],width:128,height:96,mobile:true});
@@ -37,4 +37,19 @@ test('video editor accepts two sources and adds silence to a soundless clip',asy
  const silent=c.FS.readFile('silent.mp4').slice();c.FS.unlink('src.mp4');c.FS.unlink('silent.mp4');
  const r=await exportVideo(c,{inputs:[video,silent],clips:[{source:1,start:0,end:450},{source:0,start:400,end:900}],width:128,height:96,mobile:true});
  assert.equal(detectBytes(r.bytes),'MP4');assert.ok(Math.abs(r.duration-.95)<.15)
+});
+test('Full HD resolution keeps both orientations and never enlarges a smaller source',()=>{
+ assert.deepEqual(outputSize(1920,1080),{width:1920,height:1080});assert.deepEqual(outputSize(1080,1920),{width:1080,height:1920});
+ assert.deepEqual(outputSize(1280,720),{width:1280,height:720});
+ assert.deepEqual(outputSize(1920,1080,720),{width:1280,height:720});assert.throws(()=>outputSize(1920,1080,2160))
+});
+test('real WASM Full HD portrait and landscape exports retain native output dimensions',async()=>{
+ const c=await create();c.FS.writeFile('small.mp4',video);
+ for(const [width,height] of [[1920,1080],[1080,1920]]){
+  c.reset();assert.equal(await c.exec('-v','error','-i','small.mp4','-vf','scale='+width+':'+height,'-t','0.5','-c:v','libx264','-preset','ultrafast','-an','large.mp4'),0);
+  const large=c.FS.readFile('large.mp4').slice();c.FS.unlink('large.mp4');
+  const r=await exportVideo(c,{inputs:[large],clips:[{source:0,start:0,end:400}],width,height,mobile:true});
+  assert.equal(detectBytes(r.bytes),'MP4');assert.equal(r.width,width);assert.equal(r.height,height);assert.ok(Math.abs(r.duration-.4)<.15)
+ }
+ c.FS.unlink('small.mp4');
 });

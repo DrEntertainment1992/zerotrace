@@ -26,7 +26,8 @@ export function validateTimeline(clips,durations,mobile){
  const total=timelineDuration(clips);if(total>projectLimit(mobile))throw Error('Монтаж длиннее допустимого: '+projectLimit(mobile)/1000+' с.');
  return total
 }
-export function outputSize(width,height){
+export function outputSize(width,height,quality=1080){
  if(!Number.isFinite(width)||!Number.isFinite(height)||width<2||height<2)throw Error('Не удалось определить размеры видео.');
- const k=Math.min(1,1280/Math.max(width,height),720/Math.min(width,height));return {width:Math.max(2,Math.floor(width*k/2)*2),height:Math.max(2,Math.floor(height*k/2)*2)}
+ if(![720,1080].includes(quality))throw Error("Некорректное качество.");
+ const long=quality===1080?1920:1280,k=Math.min(1,long/Math.max(width,height),quality/Math.min(width,height));return {width:Math.max(2,Math.floor(width*k/2)*2),height:Math.max(2,Math.floor(height*k/2)*2)}
 }
