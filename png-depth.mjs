@@ -20,8 +20,10 @@ export function inspect16(p,mobile=false){
  const exif=single(p,'eXIf'),phys=single(p,'pHYs'),trns=single(p,'tRNS');let dpi=dpiOf(p),derivedDensity=null,transparent=null;
  if(exif){const d=readPNGExif(exif.data).dpi;if(d){if(dpi&&(Math.abs(d.x-dpi.x)>.06||Math.abs(d.y-dpi.y)>.06))throw Error('PNG: конфликт DPI в EXIF и pHYs');if(!dpi){derivedDensity=densityChunkData(d);const v=new DataView(derivedDensity.buffer);dpi={x:v.getUint32(0)*.0254,y:v.getUint32(4)*.0254}}}}
  if(trns){const n=p.color===0?1:p.color===2?3:0;if(!n||trns.data.length!==n*2)throw Error('PNG: некорректная прозрачность tRNS');const v=new DataView(trns.data.buffer,trns.data.byteOffset,trns.data.byteLength);transparent=Array.from({length:n},(_,i)=>v.getUint16(i*2))}
+ // W3C PNG 3, Table 1: cICP takes precedence over iCCP. Keep both
+ // original chunks; for editing use only the highest-priority supported color encoding.
  const profile=pngICC(p),c=single(p,'cICP'),master=single(p,'mDCv'),light=single(p,'cLLi');let cicp=null;
- if(c){const [primaries,transfer,matrix,range]=c.data;if(c.data.length!==4||!([1,9,12].includes(primaries)&&[1,13,16,18].includes(transfer)&&matrix===0&&range===1)||profile||![2,6].includes(p.color))throw Error('Неизвестный или неоднозначный HDR-профиль PNG');cicp={primaries,transfer};if(master&&master.data.length!==24||light&&light.data.length!==8)throw Error('Повреждены HDR-метаданные')}
+ if(c){const [primaries,transfer,matrix,range]=c.data;if(c.data.length!==4||!([1,9,12].includes(primaries)&&[1,13,16,18].includes(transfer)&&matrix===0&&range===1)||![2,6].includes(p.color))throw Error('Неподдерживаемый cICP PNG: '+Array.from(c.data).join('/'));cicp={primaries,transfer};if(master&&master.data.length!==24||light&&light.data.length!==8)throw Error('Повреждены HDR-метаданные')}
  else if(master||light)throw Error('Не найдено цветовое пространство HDR');
  if(profile&&(p.color===0||p.color===4||String.fromCharCode(...profile.slice(16,20))!=='RGB '))throw Error('Цветовой профиль 16-битного PNG нельзя сохранить при цветном редактировании');const gamma=single(p,'gAMA'),chrom=single(p,'cHRM');
  if(!profile&&!cicp&&gamma&&(gamma.data.length!==4||Math.abs(new DataView(gamma.data.buffer,gamma.data.byteOffset,4).getUint32(0)-45455)>100))throw Error('Нестандартная гамма 16-битного PNG требует SDR-копии');
