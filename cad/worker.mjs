@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import {decode,validateInput} from './decode.mjs';
+import {decode,validateInput} from './decode.mjs?v=0126';
 import {detectFrames} from './frames.mjs?v=0123';
 const expected='85757a52490d1eefe42bded54a0d3626ee75dbf6f7339a82bb3b0a54e72292f5';
 self.onmessage=async({data:{file}})=>{

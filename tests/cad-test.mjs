@@ -16,3 +16,17 @@ test('CAD cyclic block explicitly skipped',()=>{let g=geometry(db([e('INSERT',{n
 test('CAD refuses missing, huge, unsupported and nonfinite geometry',()=>{assert.throws(()=>geometry(db([e('3DSOLID')])),/геометрии/);assert.throws(()=>geometry(db([e('LINE',{startPoint:p(0,Infinity),endPoint:p(1,1)})])),/геометрии/);assert.throws(()=>validateInput(new Uint8Array(100)),/DWG/);assert.throws(()=>validateInput(new Uint8Array(11*1024**2)),/размер/i)});
 test('CAD reports unsupported instead of silently claiming full display',()=>{const g=geometry(db([e('LINE',{startPoint:p(0,0),endPoint:p(1,1)}),e('3DSOLID')]));assert.equal(g.warnings[0].type,'3DSOLID');assert.equal(g.warnings[0].count,1)});
 test('CAD verified 64–192 MiB WASM binary and malformed DWG rejected',async()=>{const b=gunzipSync(await fs.readFile(new URL('../cad/vendor/libredwg-limited.wasm.gz',import.meta.url)));assert.equal(createHash('sha256').update(b).digest('hex'),'85757a52490d1eefe42bded54a0d3626ee75dbf6f7339a82bb3b0a54e72292f5');const fake=new Uint8Array(100);fake.set(new TextEncoder().encode('AC1032'));await assert.rejects(decode(fake,b),/DWG|memory|Aborted|read/i)});
+
+test('CAD TEXT uses the stored alignment point for centred callouts',()=>{
+ const g=geometry(db([e('CIRCLE',{center:p(20,30),radius:3}),e('TEXT',{startPoint:p(18,28),endPoint:p(20,30),halign:1,valign:2,textHeight:2,text:'12',rotation:0})]));
+ assert.deepEqual([g.texts[0].x,g.texts[0].y,g.texts[0].align,g.texts[0].vertical],[20,30,'center','middle']);
+});
+test('CAD MTEXT honours attachment and direction instead of using a left baseline',()=>{
+ const g=geometry(db([e('MTEXT',{insertionPoint:p(1,2),direction:p(0,1),attachmentPoint:9,textHeight:2,text:'Title\\PSecond'})]));
+ assert.equal(g.texts[0].a,Math.PI/2);assert.equal(g.texts[0].align,'right');assert.equal(g.texts[0].vertical,'bottom');assert.equal(g.texts[0].text,'Title\nSecond');
+});
+test('CAD centred label rotates with inserted annotation block',()=>{
+ const b={name:'tag',basePoint:p(0,0),entities:[e('TEXT',{startPoint:p(4,4),endPoint:p(5,5),halign:4,valign:0,textHeight:1,text:'7',rotation:0})]};
+ const g=geometry(db([e('INSERT',{name:'tag',insertionPoint:p(10,20),rotation:Math.PI/2,xScale:2,yScale:2})],[b]));
+ assert.deepEqual([Math.round(g.texts[0].x),Math.round(g.texts[0].y),g.texts[0].h,g.texts[0].align,g.texts[0].vertical],[0,30,2,'center','middle']);
+});

@@ -3,7 +3,7 @@
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob: data:; worker-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>ZeroTrace — Просмотр DWG</title><meta name="description" content="Локальный экспериментальный просмотрщик 2D-чертежей DWG без отправки файлов на сервер.">
-<link rel="stylesheet" href="studio.css?v=009"><link rel="stylesheet" href="archive.css?v=011"><link rel="stylesheet" href="cad/viewer.css?v=0125"><link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="studio.css?v=009"><link rel="stylesheet" href="archive.css?v=011"><link rel="stylesheet" href="cad/viewer.css?v=0126"><link rel="icon" href="icon.svg" type="image/svg+xml">
 </head><body class="cad-page">
 <svg xmlns="http://www.w3.org/2000/svg" class="svg-defs" aria-hidden="true"><defs>
 <symbol id="logo" viewBox="0 0 32 32"><path d="M22 4H12L3 16l9 12h10l7-9H17l-5 5-6-8 7-9h9l-7 9h11z" fill="currentColor"/></symbol>
@@ -11,7 +11,7 @@
 </defs></svg>
 <header><a href="./" class="logo"><svg><use href="#logo"/></svg><span>zerotrace<span class="dot">.</span></span></a><a href="privacy.html" class="live">Приватность</a></header>
 <main><section class="studio cad-studio">
-<nav class="tool-tabs cad-tabs" aria-label="Инструменты"><a href="convert.html?v=012">Конвертер</a><a href="archive.html?v=012">Архивы</a><a href="cad.html?v=0125" aria-current="page">CAD</a></nav>
+<nav class="tool-tabs cad-tabs" aria-label="Инструменты"><a href="convert.html?v=012">Конвертер</a><a href="archive.html?v=012">Архивы</a><a href="cad.html?v=0126" aria-current="page">CAD</a></nav>
 <div class="studio-heading"><h1>Чертежи</h1><p>DWG · 2D · выберите чертёж из «Файлов»</p></div>
 <div class="cad-idle" id="idle" aria-hidden="true"><div class="cad-blueprint"><svg viewBox="0 0 120 90"><path d="M12 12h96v66H12z M44 12v66 M44 47h64 M12 56h32 M70 47v31 M18 18h20v30H18z M76 52h26v20H76z M6 6h108v78H6z" stroke-width="1.5"/><path d="M12 5h96M5 12v66" stroke-dasharray="3 3"/></svg><span>DWG</span></div></div>
 <label id="pick" for="dwg-file" class="submit archive-pick" role="button" tabindex="0" aria-label="Открыть DWG"><span id="pick-text">+ Открыть DWG</span></label><input id="dwg-file" type="file" hidden>
@@ -31,5 +31,5 @@
 </section>
 <details class="faq"><summary>Форматы и безопасность</summary><p>Бета-версия читает геометрию модели DWG в отдельном рабочем потоке. На iPhone лимит 5 МиБ, на ПК 10 МиБ, максимум 250 000 вершин. Без загрузки файлов на сервер или сетевых шрифтов. Ограничения на память и время не гарантируют отсутствие ошибок стороннего декодера. Открывайте только доверенные чертежи. Не поддерживаются листы, 3D-тела, внешние ссылки и точное оформление. <a href="cad/vendor/SOURCE.md">Исходники и лицензия CAD (GPL-3.0)</a>.</p></details>
 </section></main>
-<footer><span><svg><use href="#lock"/></svg> Файлы остаются на устройстве</span><span class="foot-links"><a href="licenses.html">Лицензии</a><span>v0.12.5 · beta</span></span></footer>
-<script type="module" src="cad/viewer.mjs?v=0125"></script></body></html>
+<footer><span><svg><use href="#lock"/></svg> Файлы остаются на устройстве</span><span class="foot-links"><a href="licenses.html">Лицензии</a><span>v0.12.6 · beta</span></span></footer>
+<script type="module" src="cad/viewer.mjs?v=0126"></script></body></html>

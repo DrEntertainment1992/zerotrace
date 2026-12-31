@@ -1,4 +1,4 @@
-import {labelLayout,hitLabel,sheetLabels} from './labels.mjs?v=0125';
+import {labelLayout,hitLabel,sheetLabels} from './labels.mjs?v=0126';
 import {relativePoint,screenBounds,fitCamera,initialRegion,hitRegion,dragRegion,regionBounds} from './camera.mjs?v=0124';
 // Local, read-only top-view camera. Original input is never edited or uploaded.
 const $=id=>document.getElementById(id);
@@ -53,11 +53,11 @@ function draw(){
  ctx.lineWidth=1/s;ctx.lineJoin='round';ctx.lineCap='round';
  for(const g of app.paths){if(app.visible.get(g.layer)===false)continue;ctx.strokeStyle=g.color;if(g.fill){ctx.fillStyle=g.color;ctx.fill(g.path)}else ctx.stroke(g.path)}
  ctx.restore();
- const layout=labelLayout(currentLabels(),app,(line,size)=>{ctx.font=size+'px system-ui, sans-serif';return ctx.measureText(line).width});
+ const layout=labelLayout(currentLabels(),{...app,preserveNative:true,clip:frame?screenBounds(frame.bounds,app):undefined},(line,size)=>{ctx.font=size+'px system-ui, sans-serif';ctx.textAlign='left';ctx.textBaseline='alphabetic';const m=ctx.measureText(line);return {width:m.width,ascent:m.actualBoundingBoxAscent||size*.8,descent:m.actualBoundingBoxDescent||0}});
  app.labelLayout=layout;
- for(const a of layout.items){const {t,x,y,size,lines,expanded,angle}=a;
-  ctx.save();ctx.translate(x,y);ctx.rotate(angle);ctx.fillStyle=t.color;ctx.font=size+'px system-ui, sans-serif';ctx.textBaseline='alphabetic';ctx.lineJoin='round';
-  for(let i=0;i<lines.length;i++){if(expanded){ctx.strokeStyle='#111b26';ctx.lineWidth=2;ctx.strokeText(lines[i],0,i*size*1.25)}ctx.fillText(lines[i],0,i*size*1.25)}ctx.restore();
+ for(const a of layout.items){const {t,x,y,size,lines,expanded,angle,align,dy,widthFactor,lineHeight}=a;
+  ctx.save();ctx.translate(x,y);ctx.rotate(angle);ctx.scale(widthFactor,1);ctx.fillStyle=t.color;ctx.font=size+'px system-ui, sans-serif';ctx.textAlign=align;ctx.textBaseline='alphabetic';ctx.lineJoin='round';
+  for(let i=0;i<lines.length;i++){if(expanded){ctx.strokeStyle='#111b26';ctx.lineWidth=2;ctx.strokeText(lines[i],0,dy+i*size*lineHeight)}ctx.fillText(lines[i],0,dy+i*size*lineHeight)}ctx.restore();
  }
  ctx.restore();
  $('labels-shown').textContent='Текст '+layout.items.length+'/'+layout.visible;
@@ -103,7 +103,7 @@ async function open(file){
   const header=new TextDecoder().decode(await file.slice(0,6).arrayBuffer());
   if(token!==app.generation)return;
   if(!/^AC10(?:09|12|14|15|18|21|24|27|32)$/.test(header))throw Error('Это не поддерживаемый DWG');
-  const worker=new Worker(new URL('./worker.mjs?v=0123',import.meta.url),{type:'module'});app.worker=worker;
+  const worker=new Worker(new URL('./worker.mjs?v=0126',import.meta.url),{type:'module'});app.worker=worker;
   app.timer=setTimeout(()=>{if(token===app.generation){clear();status('Превышено время обработки. Попробуйте меньший чертёж.',true)}},30000);
   worker.onmessage=({data:r})=>{if(token!==app.generation)return;if(r.status){status(r.status);return}finishWorker();if(r.error){clear();status(r.error,true);return}try{ready(r.data)}catch(e){clear();status('Не удалось отрисовать чертёж: '+e.message,true)}};
   worker.onerror=()=>{if(token===app.generation){clear();status('Не удалось запустить CAD-движок. Попробуйте другой браузер.',true)}};

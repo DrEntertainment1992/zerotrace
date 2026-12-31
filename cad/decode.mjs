@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {createModule,LibreDwg} from './vendor/libredwg-web.mjs';
-import {geometry} from './geometry.mjs';
+import {geometry} from './geometry.mjs?v=0126';
 const HEADER=/^AC10(?:09|12|14|15|18|21|24|27|32)$/;
 const MiB=1024**2;
 export function validateInput(bytes){

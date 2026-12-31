@@ -94,12 +94,26 @@ export function geometry(db){
    }return}
   case 'TEXT':case 'MTEXT':case 'ATTDEF':case 'ATTRIB':{
    if(typeof e.text==='object'&&e.text)e={...e,...e.text};
-   const p=t==='MTEXT'?e.insertionPoint:e.startPoint,h=e.textHeight;
+   const mt=t==='MTEXT',h=e.textHeight,ha=e.halign??0,va=e.valign??0,attachment=e.attachmentPoint??1;
+   if((t==='ATTRIB'||t==='ATTDEF')&&(e.flags&1))return;
+   let p=mt?e.insertionPoint:((ha!==0||va!==0)&&ha!==3&&ha!==5&&pt(e.endPoint)?e.endPoint:e.startPoint);
    if(!pt(p)||!number(h)||h<=0||typeof e.text!=='string'){warn(t);return}
    if(texts.length>=MAX_TEXT)throw Error('Слишком много текстовых объектов');
    const txt=e.text.slice(0,1000).replace(/\\P/g,'\n').replace(/%%d/gi,'°').replace(/%%p/gi,'±').replace(/%%c/gi,'⌀').replace(/\\[a-zA-Z][^;\\\n]{0,80};/g,'').replace(/[{}]/g,'');
-   const p2=transform(m,p),a=(e.rotation||0)+Math.atan2(m[1],m[0]),height=h*Math.hypot(m[0],m[1]);extend(p2);extend({x:p2.x+height*Math.min(100,txt.length)*.55,y:p2.y+height});
-   texts.push({layer:l.name,color:c,x:p2.x,y:p2.y,h:height,a,text:txt});drawn++;return}
+   const align=mt?(['left','center','right'][(attachment-1)%3]??'left'):(ha===1||ha===4?'center':ha===2?'right':'left');
+   const vertical=mt?(['top','middle','bottom'][Math.floor((attachment-1)/3)]??'top'):(ha===4?'middle':(['baseline','bottom','middle','top'][va]??'baseline'));
+   let a=mt&&pt(e.direction)&&Math.hypot(e.direction.x,e.direction.y)>1e-8?Math.atan2(e.direction.y,e.direction.x):(e.rotation||0);
+   let fitWidth=null;
+   if(!mt&&(ha===3||ha===5)&&pt(e.endPoint)){
+    const dx=e.endPoint.x-p.x,dy=e.endPoint.y-p.y;
+    if(Math.hypot(dx,dy)>1e-10){a=Math.atan2(dy,dx);const q=transform(m,e.endPoint),z=transform(m,p);fitWidth=Math.hypot(q.x-z.x,q.y-z.y)}
+   }
+   const p2=transform(m,p),u=[m[0]*Math.cos(a)+m[2]*Math.sin(a),m[1]*Math.cos(a)+m[3]*Math.sin(a)],v=[-m[0]*Math.sin(a)+m[2]*Math.cos(a),-m[1]*Math.sin(a)+m[3]*Math.cos(a)],height=h*Math.hypot(...v),angle=Math.atan2(u[1],u[0]),widthFactor=Math.max(.05,Math.min(20,(e.xScale>0?e.xScale:1)*Math.hypot(...u)/Math.max(1e-12,Math.hypot(...v))));
+   if(!number(height)||height<=0||!number(angle)){warn(t);return}
+   const lines=txt.split('\n').slice(0,20),lineHeight=mt&&number(e.lineSpacing)&&e.lineSpacing>0?Math.max(.5,Math.min(4,e.lineSpacing))*1.25:1.25;
+   const approxW=fitWidth??height*Math.min(1000,Math.max(1,...lines.map(x=>x.length)))*.55*widthFactor,blockH=height*(1.15+(lines.length-1)*lineHeight),left=align==='center'?-approxW/2:align==='right'?-approxW:0,top=vertical==='top'?0:vertical==='middle'?blockH/2:vertical==='bottom'?blockH:height*.8;
+   extend(p2);for(const xx of [left,left+approxW])for(const yy of [top,top-blockH])extend({x:p2.x+xx*Math.cos(angle)-yy*Math.sin(angle),y:p2.y+xx*Math.sin(angle)+yy*Math.cos(angle)});
+   texts.push({layer:l.name,color:c,x:p2.x,y:p2.y,h:height,a:angle,text:txt,align,vertical,widthFactor,fitWidth,lineHeight});drawn++;return}
   case 'HATCH':{
    for(const b of e.boundaryPaths??[]){if(b.vertices)path(polyline(b.vertices,true),m,l,c,false);
     else for(const edge of b.edges??[]){if(edge.type===1)path([edge.start,edge.end].filter(pt),m,l,c);else if(edge.type===2)path(arc(edge.center,edge.radius,edge.isCCW===false?edge.endAngle:edge.startAngle,edge.isCCW===false?edge.startAngle:edge.endAngle),m,l,c);else warn('HATCH (сложная граница)')}}

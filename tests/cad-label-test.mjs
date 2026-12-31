@@ -35,3 +35,16 @@ test('Reader shows all matching sheet text including hidden labels, without othe
  assert.deepEqual(sheetLabels([a,b,c,d],[-1,-1,20,20],new Map([['off',false]])),[a,b]);
  assert.equal(sheetLabels([a,b,c,d],null,new Map()).length,4);
 });
+
+test('Numeric callout keeps original size with its visual centre anchored',()=>{
+ const t={...legend(0,0,'12',4),align:'center',vertical:'middle'},r=labelLayout([t],mode(),m),a=r.items[0];
+ assert.equal(a.size,4);assert.equal(a.expanded,false);assert.equal((a.box[0]+a.box[2])/2,180);assert.equal((a.box[1]+a.box[3])/2,160);
+});
+test('No enlargement past the sheet edge; original text remains',()=>{
+ const t=legend(40,0,'A long line',1),r=labelLayout([t],mode({clip:[100,100,250,220],preserveNative:true}),m);
+ assert.equal(r.items[0].size,1);assert.equal(r.items[0].t.text,'A long line');
+});
+test('Conflicting amplified labels fall back to source size, rather than disappear',()=>{
+ const ts=[legend(0,0,'words',1),legend(0,0,'native',15),legend(1,0,'another',1)];
+ const r=labelLayout(ts,mode({preserveNative:true}),m);assert.equal(r.items.length,3);assert.equal(r.hidden,0);assert.equal(r.items.find(a=>a.t===ts[0]).size,1);
+});
