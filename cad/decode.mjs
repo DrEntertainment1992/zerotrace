@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {createModule,LibreDwg} from './vendor/libredwg-web.mjs';
-import {geometry} from './geometry.mjs?v=0126';
+import {geometry} from './geometry.mjs?v=0129';
 const HEADER=/^AC10(?:09|12|14|15|18|21|24|27|32)$/;
-import {isDwgSizeAllowed} from './limits.mjs?v=0128';
+import {isDwgSizeAllowed,validateNativeCounts} from './limits.mjs?v=0129';
 export function validateInput(bytes){
  if(!(bytes instanceof Uint8Array)||!isDwgSizeAllowed(bytes.length))throw Error('Размер файла должен быть до 10 МиБ');
  const version=String.fromCharCode(...bytes.slice(0,6));
@@ -20,8 +20,8 @@ export async function decode(bytes,wasm){
  // Severe parse/memory/CRC failures are not displayed as a successful drawing.
  if(r.error&~(2|4)){throw Error('DWG повреждён или не поддерживается (код '+r.error+')')}
  const n=module.dwg_get_num_entities(r.data),objects=module.dwg_get_num_objects(r.data);
- if(n>75000||objects>125000)throw Error('Превышен предел объектов CAD (75 000 элементов)');
- const db=lib.convert(r.data);lib.dwg_free(r.data);
+ let db;
+ try{validateNativeCounts(n,objects);db=lib.convert(r.data)}finally{lib.dwg_free(r.data)}
  const data=geometry(db);
- return {...data,version,decodeWarning:r.error||0,nativeEntities:n};
+ return {...data,version,decodeWarning:r.error||0,nativeEntities:n,nativeObjects:objects};
 }

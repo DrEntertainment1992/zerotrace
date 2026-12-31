@@ -1,4 +1,4 @@
-import {isDwgSizeAllowed} from './limits.mjs?v=0128';
+import {isDwgSizeAllowed} from './limits.mjs?v=0129';
 import {labelLayout,LABEL_REFERENCE_PX,sheetLabels} from './labels.mjs?v=0127';
 import {relativePoint,screenBounds,fitCamera,initialRegion,hitRegion,dragRegion,regionBounds} from './camera.mjs?v=0124';
 // Local, read-only top-view camera. Original input is never edited or uploaded.
@@ -80,7 +80,7 @@ function ready(data){
  app.visible=new Map(data.layers.map(l=>[l.name,l.visible]));
  app.data.groups=[]; // Path2D owns rendered geometry; discard the extra arrays.
  $('idle').hidden=true;$('workspace').hidden=false;$('pick-text').textContent='Открыть другой DWG';$('filename').textContent=app.file.name;
- $('facts').textContent=data.version+' · '+data.total.toLocaleString('ru')+' объектов модели\n'+data.drawn.toLocaleString('ru')+' отрисованных элементов\n'+data.vertices.toLocaleString('ru')+' вершин · '+data.ms+' мс чтение';
+ $('facts').textContent=data.version+' · '+data.total.toLocaleString('ru')+' объектов модели\n'+(data.nativeEntities??data.total).toLocaleString('ru')+' элементов DWG · '+(data.nativeObjects??data.total).toLocaleString('ru')+' объектов\n'+data.drawn.toLocaleString('ru')+' отрисованных элементов\n'+data.vertices.toLocaleString('ru')+' вершин · '+data.ms+' мс чтение';
  const layers=$('layers');layers.replaceChildren();
  for(const l of data.layers){const row=document.createElement('label');row.className='cad-layer';const checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.checked=l.visible;checkbox.addEventListener('change',()=>{app.visible.set(l.name,checkbox.checked);schedule()});const span=document.createElement('span');span.textContent=l.name;row.append(checkbox,span);layers.append(row)}
  $('layer-count').textContent='· '+data.layers.length;
@@ -100,7 +100,7 @@ async function open(file){
   const header=new TextDecoder().decode(await file.slice(0,6).arrayBuffer());
   if(token!==app.generation)return;
   if(!/^AC10(?:09|12|14|15|18|21|24|27|32)$/.test(header))throw Error('Это не поддерживаемый DWG');
-  const worker=new Worker(new URL('./worker.mjs?v=0128',import.meta.url),{type:'module'});app.worker=worker;
+  const worker=new Worker(new URL('./worker.mjs?v=0129',import.meta.url),{type:'module'});app.worker=worker;
   app.timer=setTimeout(()=>{if(token===app.generation){clear();status('Превышено время обработки. Попробуйте меньший чертёж.',true)}},30000);
   worker.onmessage=({data:r})=>{if(token!==app.generation)return;if(r.status){status(r.status);return}finishWorker();if(r.error){clear();status(r.error,true);return}try{ready(r.data)}catch(e){clear();status('Не удалось отрисовать чертёж: '+e.message,true)}};
   worker.onerror=()=>{if(token===app.generation){clear();status('Не удалось запустить CAD-движок. Попробуйте другой браузер.',true)}};

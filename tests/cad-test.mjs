@@ -42,3 +42,19 @@ test('CAD identical input limits for mobile, desktop, worker and decoder',async(
  for(const size of [0,23,MAX_DWG_BYTES+1,Infinity,NaN])assert.equal(isDwgSizeAllowed(size),false);
  assert.throws(()=>validateInput(new Uint8Array(MAX_DWG_BYTES+1)),/размер/i);
 });
+
+test('CAD expanded object limits show actual counts, not a misleading single number',async()=>{
+ const {MAX_DWG_ENTITIES,MAX_DWG_OBJECTS,validateNativeCounts}=await import('../cad/limits.mjs');
+ assert.equal(MAX_DWG_ENTITIES,150000);assert.equal(MAX_DWG_OBJECTS,250000);
+ assert.doesNotThrow(()=>validateNativeCounts(100000,180000));
+ assert.doesNotThrow(()=>validateNativeCounts(MAX_DWG_ENTITIES,MAX_DWG_OBJECTS));
+ assert.throws(()=>validateNativeCounts(150001,100000),/150[\s\u00a0]001/);
+ assert.throws(()=>validateNativeCounts(100000,250001),/250[\s\u00a0]001/);
+ assert.throws(()=>validateNativeCounts(NaN,100),/количество/);
+});
+test('CAD geometry expands 150000 lines without the old 250000 vertex ceiling',()=>{
+ const lines=Array.from({length:150000},(_,i)=>e('LINE',{startPoint:p(i%500,Math.floor(i/500)),endPoint:p(i%500+.5,Math.floor(i/500)+.5)}));
+ const g=geometry(db(lines));assert.equal(g.drawn,150000);assert.equal(g.vertices,300000);
+ assert.equal(g.groups[0].data.length,900000);
+ assert.deepEqual(g.bounds,[0,0,499.5,299.5]);
+});

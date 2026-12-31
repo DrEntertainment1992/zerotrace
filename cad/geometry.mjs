@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Bounded 2D model-space preview; no HTML/SVG or external references.
-const PI=Math.PI,TAU=2*PI,MAX_VERTICES=250000,MAX_VISITS=150000,MAX_TEXT=10000;
+import {MAX_DWG_VERTICES as MAX_VERTICES,MAX_DWG_VISITS as MAX_VISITS,MAX_DWG_TEXT as MAX_TEXT} from './limits.mjs?v=0129';
+const PI=Math.PI,TAU=2*PI;
 const id=[1,0,0,1,0,0];
 const number=x=>typeof x==='number'&&Number.isFinite(x)&&Math.abs(x)<=1e13;
 const pt=x=>x&&number(x.x)&&number(x.y);
@@ -56,12 +57,13 @@ export function geometry(db){
  function layer(name){name=String(name??'0');if(!layersMap.has(name)){if(all.length>=1500)throw Error('Слишком много слоёв');const l={name:name.slice(0,240),color:aci[7],visible:true,index:7};layersMap.set(name,l);all.push(l)}return layersMap.get(name)}
  function extend(p){if(!pt(p))throw Error('Координаты вне безопасного диапазона');bounds[0]=Math.min(bounds[0],p.x);bounds[1]=Math.min(bounds[1],p.y);bounds[2]=Math.max(bounds[2],p.x);bounds[3]=Math.max(bounds[3],p.y)}
  function path(list,m,l,c,fill=false){
-  if(list.length<2)return false;vertices+=list.length;if(vertices>MAX_VERTICES)throw Error('Чертёж превышает лимит сегментов для просмотра');
+  if(list.length<2)return false;vertices+=list.length;if(vertices>MAX_VERTICES)throw Error('Чертёж превышает предел геометрии: '+vertices.toLocaleString('ru-RU')+' вершин из '+MAX_VERTICES.toLocaleString('ru-RU'));
   const key=JSON.stringify([l.name,c,fill]);let g=group.get(key);if(!g){g={layer:l.name,color:c,fill,data:[]};group.set(key,g)}
   for(const p of list){const q=transform(m,p);extend(q);g.data.push(q.x,q.y)}g.data.push(NaN,NaN);return true;
  }
  function walk(e,m=id,parentLayer='0',parentColor=aci[7],depth=0,stack=new Set()){
-  if(++visits>MAX_VISITS||depth>16)throw Error('Слишком сложная структура блоков');
+  if(++visits>MAX_VISITS)throw Error('Превышен предел раскрытых элементов: '+visits.toLocaleString('ru-RU')+' из '+MAX_VISITS.toLocaleString('ru-RU'));
+  if(depth>16)throw Error('Слишком глубокая вложенность блоков');
   if(!e||e.isVisible===false)return;
   const name=String(e.layer||'0'),l=layer(name==='0'&&depth?parentLayer:name),c=e.colorIndex===0?parentColor:e.colorIndex===256||e.colorIndex==null?l.color:color(e.colorIndex,e.color);
   const x=e.extrusionDirection,t=e.type,ocs=['ARC','CIRCLE','LWPOLYLINE','POLYLINE2D','INSERT','TEXT','ATTDEF','ATTRIB','SOLID','HATCH'].includes(t);
