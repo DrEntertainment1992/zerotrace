@@ -80,3 +80,15 @@ test('soundtrack offset creates silence before imported audio and volume is bake
  };
  const quiet=await rms(25),loud=await rms(75);assert.ok(loud.middle>200&&loud.middle>quiet.middle*2);assert.ok(loud.early<loud.middle*.05)
 });
+
+import {mediaSize,checkImportSize,checkVideoMetadata,mediaOpenError} from '../video-import-status.mjs';
+test('video import reports individual size, combined size, duration, resolution and decoder reason',()=>{
+ const MiB=1024**2;assert.equal(mediaSize(61*MiB),'61.00 МиБ');
+ assert.throws(()=>checkImportSize({size:61*MiB}),/61.00 МиБ.*60 МиБ/);
+ assert.throws(()=>checkImportSize({size:31*MiB},30*MiB),/Суммарно 61.00/);
+ assert.doesNotThrow(()=>checkImportSize({size:45*MiB}));
+ assert.throws(()=>checkVideoMetadata({duration:75000,width:1920,height:1080}),/75.00 с.*60 с/);
+ assert.throws(()=>checkVideoMetadata({duration:5000,width:3840,height:2160}),/3840×2160.*Full HD/);
+ assert.doesNotThrow(()=>checkVideoMetadata({duration:25000,width:1080,height:1920}));
+ assert.match(mediaOpenError(4),/SDR MP4/);assert.match(mediaOpenError(3,'audio'),/декодирования аудио/);
+});
