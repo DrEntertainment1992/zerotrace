@@ -1,15 +1,16 @@
+import {makePaths,InstanceRenderer} from './instance-render.mjs?v=01211';
 import {isDwgSizeAllowed} from './limits.mjs?v=01210';
 import {labelLayout,LABEL_REFERENCE_PX,sheetLabels} from './labels.mjs?v=0127';
 import {relativePoint,screenBounds,fitCamera,initialRegion,hitRegion,dragRegion,regionBounds} from './camera.mjs?v=0124';
 // Local, read-only top-view camera. Original input is never edited or uploaded.
 const $=id=>document.getElementById(id);
-const app={rotation:0,fitLocked:true,regDrag:null,editIndex:-1,editPrevious:-1,frames:[],selectedFrame:-1,regionMode:false,selection:null,expanded:false,worker:null,file:null,data:null,generation:0,timer:null,paths:[],visible:new Map(),scale:1,fitScale:1,cx:0,cy:0,ox:0,oy:0,width:1,height:1,dpr:1,raf:0};
+const app={rotation:0,fitLocked:true,regDrag:null,editIndex:-1,editPrevious:-1,frames:[],selectedFrame:-1,regionMode:false,selection:null,expanded:false,worker:null,file:null,data:null,generation:0,timer:null,paths:[],instanceRenderer:null,visible:new Map(),scale:1,fitScale:1,cx:0,cy:0,ox:0,oy:0,width:1,height:1,dpr:1,raf:0};
 const c=$('drawing'),ctx=c.getContext('2d',{alpha:false}),touches=new Map();
 function status(text,error=false){$('status').textContent=text;$('status').classList.toggle('cad-error',error)}
 function finishWorker(){app.worker?.terminate();app.worker=null;clearTimeout(app.timer);app.timer=null;$('idle').classList.remove('loading');$('cancel').hidden=true}
 function clear(){
  if(app.expanded)expand(false);
- app.generation++;finishWorker();app.frames=[];app.selectedFrame=-1;app.rotation=0;app.fitLocked=true;setRegion(false);app.file=null;app.data=null;app.paths=[];app.visible.clear();touches.clear();$('workspace').hidden=true;$('idle').hidden=false;$('pick-text').textContent='+ Открыть DWG';$('layers').replaceChildren();$('warning-list').replaceChildren();
+ app.generation++;finishWorker();app.frames=[];app.selectedFrame=-1;app.rotation=0;app.fitLocked=true;setRegion(false);app.file=null;app.data=null;app.paths=[];app.instanceRenderer?.clearCache();app.instanceRenderer=null;app.visible.clear();touches.clear();$('workspace').hidden=true;$('idle').hidden=false;$('pick-text').textContent='+ Открыть DWG';$('layers').replaceChildren();$('warning-list').replaceChildren();
  $('filename').textContent='';$('facts').textContent='';$('labels-list').replaceChildren();$('label-search').value='';status('Бета · до 10 МиБ на любом устройстве · только доверенные файлы');
 }
 function resize(){
@@ -50,6 +51,7 @@ function draw(){
  if(frame){const [x0,y0,x1,y1]=screenBounds(frame.bounds,app);ctx.beginPath();ctx.rect(x0-.75,y0-.75,x1-x0+1.5,y1-y0+1.5);ctx.clip()}
  ctx.save();ctx.translate(w/2+cx,h/2+cy);ctx.rotate(app.rotation*Math.PI/2);ctx.scale(s,-s);
  ctx.lineWidth=1/s;ctx.lineJoin='round';ctx.lineCap='round';
+ app.instanceRenderer?.draw(ctx,app);
  for(const g of app.paths){if(app.visible.get(g.layer)===false)continue;if(g.bounds){const b=screenBounds(g.bounds,app);if(b[2]<-2||b[3]<-2||b[0]>w+2||b[1]>h+2)continue}ctx.strokeStyle=g.color;if(g.fill){ctx.fillStyle=g.color;ctx.fill(g.path)}else ctx.stroke(g.path)}
  ctx.restore();
  const layout=labelLayout(currentLabels(),app,(line,size)=>{ctx.font=size+'px system-ui, sans-serif';ctx.textAlign='left';ctx.textBaseline='alphabetic';const m=ctx.measureText(line);return {width:m.width,ascent:m.actualBoundingBoxAscent||size*.8,descent:m.actualBoundingBoxDescent||0}});
@@ -76,14 +78,14 @@ function zoom(f,x=app.width/2,y=app.height/2){
 }
 function ready(data){
  app.data=data;app.frames=data.frames??[];app.selectedFrame=-1;renderFrames();const [x0,y0,x1,y1]=data.bounds;app.ox=(x0+x1)/2;app.oy=(y0+y1)/2;
- app.paths=[];let lastFill=null;for(const g of data.groups){const join=g.fill&&lastFill&&lastFill.layer===g.layer&&lastFill.color===g.color;const path=join?lastFill.path:new Path2D(),v=g.data;let move=true;for(let i=0;i<v.length;i+=2){if(!Number.isFinite(v[i])){if(g.fill&&!move)path.closePath();move=true;continue}const x=v[i]-app.ox,y=v[i+1]-app.oy;if(move)path.moveTo(x,y);else path.lineTo(x,y);move=false}if(join){const a=lastFill.bounds,b=g.bounds;a[0]=Math.min(a[0],b[0]);a[1]=Math.min(a[1],b[1]);a[2]=Math.max(a[2],b[2]);a[3]=Math.max(a[3],b[3])}
-  else{const item={layer:g.layer,color:g.color,fill:g.fill,path,bounds:g.bounds};app.paths.push(item);lastFill=g.fill?item:null}}
+ app.paths=makePaths(data.groups,app.ox,app.oy);
+ app.instanceRenderer=data.instances?.length?new InstanceRenderer(data):null;
  app.visible=new Map(data.layers.map(l=>[l.name,l.visible]));
- app.data.groups=[]; // Path2D owns rendered geometry; discard the extra arrays.
+ app.data.groups=[];app.data.templates=[];app.data.instances=[]; // Path2D owns rendered geometry; discard packed arrays.
  $('idle').hidden=true;$('workspace').hidden=false;$('pick-text').textContent='Открыть другой DWG';$('filename').textContent=app.file.name;
- $('facts').textContent=data.version+' · '+data.total.toLocaleString('ru')+' объектов модели\n'+(data.nativeEntities??data.total).toLocaleString('ru')+' элементов DWG · '+(data.nativeObjects??data.total).toLocaleString('ru')+' объектов\n'+data.drawn.toLocaleString('ru')+' отрисованных элементов\n'+data.vertices.toLocaleString('ru')+' вершин · '+data.ms+' мс чтение';
+ $('facts').textContent=data.version+' · '+data.total.toLocaleString('ru')+' объектов модели\n'+(data.nativeEntities??data.total).toLocaleString('ru')+' элементов DWG · '+(data.nativeObjects??data.total).toLocaleString('ru')+' объектов\n'+data.drawn.toLocaleString('ru')+' отрисованных элементов\n'+data.vertices.toLocaleString('ru')+' вершин в памяти'+(data.virtualVertices>data.vertices?' · '+data.virtualVertices.toLocaleString('ru')+' с учётом копий':'')+' · '+data.ms+' мс чтение';
  const layers=$('layers');layers.replaceChildren();
- for(const l of data.layers){const row=document.createElement('label');row.className='cad-layer';const checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.checked=l.visible;checkbox.addEventListener('change',()=>{app.visible.set(l.name,checkbox.checked);schedule()});const span=document.createElement('span');span.textContent=l.name;row.append(checkbox,span);layers.append(row)}
+ for(const l of data.layers){const row=document.createElement('label');row.className='cad-layer';const checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.checked=l.visible;checkbox.addEventListener('change',()=>{app.visible.set(l.name,checkbox.checked);app.instanceRenderer?.clearCache();schedule()});const span=document.createElement('span');span.textContent=l.name;row.append(checkbox,span);layers.append(row)}
  $('layer-count').textContent='· '+data.layers.length;
  $('label-count').textContent='· '+data.texts.length;renderLabelList();
  const warnings=$('warning-list');warnings.replaceChildren();
@@ -101,7 +103,7 @@ async function open(file){
   const header=new TextDecoder().decode(await file.slice(0,6).arrayBuffer());
   if(token!==app.generation)return;
   if(!/^AC10(?:09|12|14|15|18|21|24|27|32)$/.test(header))throw Error('Это не поддерживаемый DWG');
-  const worker=new Worker(new URL('./worker.mjs?v=01210',import.meta.url),{type:'module'});app.worker=worker;
+  const worker=new Worker(new URL('./worker.mjs?v=01211',import.meta.url),{type:'module'});app.worker=worker;
   app.timer=setTimeout(()=>{if(token===app.generation){clear();status('Превышено время обработки. Попробуйте меньший чертёж.',true)}},30000);
   worker.onmessage=({data:r})=>{if(token!==app.generation)return;if(r.status){status(r.status);return}finishWorker();if(r.error){clear();status(r.error,true);return}try{ready(r.data)}catch(e){clear();status('Не удалось отрисовать чертёж: '+e.message,true)}};
   worker.onerror=()=>{if(token===app.generation){clear();status('Не удалось запустить CAD-движок. Попробуйте другой браузер.',true)}};
@@ -114,7 +116,7 @@ function renderLabelList(){
  const q=$('label-search').value.trim().toLocaleLowerCase('ru'), matches=app.data.texts.filter(t=>!q||t.text.toLocaleLowerCase('ru').includes(q));
  for(const t of matches.slice(0,100)){
   const b=document.createElement('button');b.type='button';b.className='cad-label-row';b.textContent=t.text;
-  b.onclick=()=>{if(!app.data)return;const checkbox=[...$('layers').querySelectorAll('input')].find((c,i)=>app.data.layers[i]?.name===t.layer);if(checkbox){checkbox.checked=true;app.visible.set(t.layer,true)}app.selectedFrame=-1;renderFrames();app.fitScale=fitValue();app.scale=Math.max(app.fitScale*.05,Math.min(app.fitScale*1000,Math.max(app.fitScale,20/t.h)));const p=relativePoint(t.x,t.y,app.ox,app.oy,app.rotation);app.cx=-p.x*app.scale-app.width*.22;app.cy=-p.y*app.scale;app.fitLocked=false;schedule();$('viewport').scrollIntoView({block:'center'})};
+  b.onclick=()=>{if(!app.data)return;const checkbox=[...$('layers').querySelectorAll('input')].find((c,i)=>app.data.layers[i]?.name===t.layer);if(checkbox){checkbox.checked=true;app.visible.set(t.layer,true);app.instanceRenderer?.clearCache()}app.selectedFrame=-1;renderFrames();app.fitScale=fitValue();app.scale=Math.max(app.fitScale*.05,Math.min(app.fitScale*1000,Math.max(app.fitScale,20/t.h)));const p=relativePoint(t.x,t.y,app.ox,app.oy,app.rotation);app.cx=-p.x*app.scale-app.width*.22;app.cy=-p.y*app.scale;app.fitLocked=false;schedule();$('viewport').scrollIntoView({block:'center'})};
   root.append(b);
  }
  $('label-results').textContent=matches.length>100?'Показано 100 из '+matches.length:matches.length+' подписей';
@@ -161,7 +163,7 @@ function expand(value){
 $('label-search').oninput=renderLabelList;
 $('expand').onclick=()=>expand(!app.expanded);
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(app.regionMode)cancelRegion();else if(app.expanded)expand(false)}});
-function selectAll(value){for(const checkbox of $('layers').querySelectorAll('input'))checkbox.checked=value;for(const k of app.visible.keys())app.visible.set(k,value);schedule()}
+function selectAll(value){for(const checkbox of $('layers').querySelectorAll('input'))checkbox.checked=value;for(const k of app.visible.keys())app.visible.set(k,value);app.instanceRenderer?.clearCache();schedule()}
 $('all-on').onclick=()=>selectAll(true);$('all-off').onclick=()=>selectAll(false);$('fit').onclick=()=>{if(app.regionMode)cancelRegion();fit()};$('zoom-in').onclick=()=>zoom(1.3);$('zoom-out').onclick=()=>zoom(1/1.3);$('close').onclick=clear;$('cancel').onclick=clear;
 $('dwg-file').onchange=e=>{const file=e.target.files[0];e.target.value='';if(file)open(file)};
 $('pick').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('dwg-file').click()}};

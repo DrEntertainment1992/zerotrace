@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Bounded 2D model-space preview; no HTML/SVG or external references.
-import {PackedGeometry,geometryBoundsInclude} from './packed.mjs?v=01210';
+import {PackedGeometry,geometryBoundsInclude,MAX_PACKED_BYTES} from './packed.mjs?v=01210';
+import {isTemplateBlock,transformBounds,MAX_INSTANCES,MAX_TEMPLATES} from './instances.mjs?v=01211';
 import {MAX_DWG_VERTICES as MAX_VERTICES,MAX_DWG_VISITS as MAX_VISITS,MAX_DWG_TEXT as MAX_TEXT} from './limits.mjs?v=01210';
 const PI=Math.PI,TAU=2*PI,MAX_POLYLINE_VERTICES=500000;
 const id=[1,0,0,1,0,0];
@@ -49,18 +50,42 @@ function color(index,truth){
  if(index>=250)return ['#666d78','#88919e','#a1aab5','#b9c3cf','#d1dce9','#e8f1fb'][Math.min(5,index-250)];
  const hue=Math.floor((index-10)/10)*15,light=[58,75,47,63,38,53,30,44,23,35][(index-10)%10];return 'hsl('+hue+',75%,'+light+'%)';
 }
-export function geometry(db){
+export function geometry(db,options={}){
  const blocks=new Map((db.tables?.BLOCK_RECORD?.entries??[]).map(b=>[String(b.name).toLowerCase(),b]));
  const layersMap=new Map((db.tables?.LAYER?.entries??[]).map(l=>[l.name,{name:String(l.name).slice(0,240),color:color(l.colorIndex,l.colorIndex===256?l.color:undefined),visible:!l.off&&!l.frozen,index:l.colorIndex}]));
  const all=[...layersMap.values()];if(all.length>1500)throw Error('Слишком много слоёв');
- const group=new PackedGeometry(),texts=[],warnings=new Map(),bounds=[Infinity,Infinity,-Infinity,-Infinity];let vertices=0,visits=0,drawn=0;
- function warn(t){warnings.set(t,(warnings.get(t)||0)+1)}
+ const group=new PackedGeometry(),texts=[],warnings=new Map(),bounds=[Infinity,Infinity,-Infinity,-Infinity];let vertices=0,visits=0,drawn=0,virtualVertices=0,templateBytes=0;
+ const templates=[],instances=[],templateCache=new Map(),eligible=new Map();
+ function warn(t,count=1){warnings.set(t,(warnings.get(t)||0)+count)}
  function layer(name){name=String(name??'0');if(!layersMap.has(name)){if(all.length>=1500)throw Error('Слишком много слоёв');const l={name:name.slice(0,240),color:aci[7],visible:true,index:7};layersMap.set(name,l);all.push(l)}return layersMap.get(name)}
  function extend(p){if(!pt(p))throw Error('Координаты вне безопасного диапазона');bounds[0]=Math.min(bounds[0],p.x);bounds[1]=Math.min(bounds[1],p.y);bounds[2]=Math.max(bounds[2],p.x);bounds[3]=Math.max(bounds[3],p.y)}
  function path(list,m,l,c,fill=false){
-  if(list.length<2)return false;vertices+=list.length;if(vertices>MAX_VERTICES)throw Error('Чертёж превышает предел геометрии: '+vertices.toLocaleString('ru-RU')+' вершин из '+MAX_VERTICES.toLocaleString('ru-RU'));
-  const key=JSON.stringify([l.name,c,fill]),{chunk:g,start}=group.reserve(key,{layer:l.name,color:c,fill},list.length);let at=start;
+  if(list.length<2)return false;vertices+=list.length;virtualVertices+=list.length;if(vertices>MAX_VERTICES)throw Error('Чертёж превышает предел геометрии: '+vertices.toLocaleString('ru-RU')+' вершин из '+MAX_VERTICES.toLocaleString('ru-RU'));
+  const key=JSON.stringify([l.name,c,fill]),{chunk:g,start}=group.reserve(key,{layer:l.name,color:c,fill},list.length);let at=start;if(group.bytes+templateBytes>MAX_PACKED_BYTES)throw Error('Превышен бюджет памяти геометрии');
   for(const p of list){const q=transform(m,p);extend(q);geometryBoundsInclude(g.bounds,q.x,q.y);g.data[at++]=q.x;g.data[at++]=q.y}g.data[at++]=NaN;g.data[at]=NaN;return true;
+ }
+ function instance(block,m,l,c){
+  if(!options.instanced)return false;
+  if(!eligible.has(block))eligible.set(block,isTemplateBlock(block));
+  if(!eligible.get(block))return false;
+  const key=JSON.stringify([block.name,l.name,c]);let n=templateCache.get(key);
+  if(n===undefined){
+   if(templates.length>=MAX_TEMPLATES)throw Error('Слишком много вариантов повторяющихся блоков');
+   let template;
+   try{template=geometry(db,{model:block.entities,parentLayer:l.name,parentColor:c,template:true})}catch(err){if(!String(err.message).startsWith('Нет поддерживаемой'))throw err;templateCache.set(key,-1);return false}
+   const bytes=template.groups.reduce((n,g)=>n+g.data.buffer.byteLength,0);
+   templateBytes+=bytes;vertices+=template.vertices;visits+=template.total;
+   if(templateBytes+group.bytes>MAX_PACKED_BYTES||vertices>MAX_VERTICES||visits>MAX_VISITS)throw Error('Слишком много уникальной геометрии блоков');
+   for(const g of template.groups)layer(g.layer);
+   n=templates.length;templateCache.set(key,n);templates.push(template);
+  }
+  if(n<0)return false;
+  const t=templates[n],b=transformBounds(t.bounds,m);
+  extend({x:b[0],y:b[1]});extend({x:b[2],y:b[3]});
+  if(instances.length>=MAX_INSTANCES)throw Error('Превышен предел экземпляров блоков');
+  instances.push({template:n,m,bounds:b});drawn+=t.drawn;virtualVertices+=t.vertices;
+  for(const w of t.warnings)warn(w.type,w.count);
+  return true;
  }
  function walk(e,m=id,parentLayer='0',parentColor=aci[7],depth=0,stack=new Set()){
   if(++visits>MAX_VISITS)throw Error('Превышен предел раскрытых элементов: '+visits.toLocaleString('ru-RU')+' из '+MAX_VISITS.toLocaleString('ru-RU'));
@@ -93,7 +118,7 @@ export function geometry(db){
    for(let row=0;row<r;row++)for(let col=0;col<cols;col++){
     const dx=col*(e.columnSpacing||0),dy=row*(e.rowSpacing||0);
     const local=[co*sx,si*sx,-si*sy,co*sy,p.x+co*dx-si*dy-co*sx*b.x+si*sy*b.y,p.y+si*dx+co*dy-si*sx*b.x-co*sy*b.y];
-    for(const child of block.entities??[])if(child.type!=='ATTDEF'||!(e.attribs?.length))walk(child,mul(m,local),l.name,c,depth+1,s);
+    const world=mul(m,local);if(!instance(block,world,l,c))for(const child of block.entities??[])if(child.type!=='ATTDEF'||!(e.attribs?.length))walk(child,world,l.name,c,depth+1,s);
    }return}
   case 'TEXT':case 'MTEXT':case 'ATTDEF':case 'ATTRIB':{
    if(typeof e.text==='object'&&e.text)e={...e,...e.text};
@@ -126,9 +151,9 @@ export function geometry(db){
   if(!q.every(pt)||!path(q,m,l,c,fill))warn(t);else drawn++;
  }
  // Use only Model Space. No layouts, external references, 3D surfaces or hidden programs.
- const model=blocks.get('*model_space')?.entities??db.entities??[];
- for(const e of model)walk(e);
+ const model=options.model??blocks.get('*model_space')?.entities??db.entities??[];
+ for(const e of model)walk(e,id,options.parentLayer??'0',options.parentColor??aci[7],options.template?1:0);
  if(!drawn||!bounds.every(Number.isFinite))throw Error('Нет поддерживаемой 2D-геометрии в пространстве модели');
  const groups=group.finish();
- return {groups,texts,layers:all.map(({name,color,visible})=>({name,color,visible})),bounds,drawn,vertices,total:model.length,warnings:[...warnings].map(([type,count])=>({type,count}))};
+ return {groups,texts,layers:all.map(({name,color,visible})=>({name,color,visible})),bounds,drawn,vertices,virtualVertices,templates,instances,total:model.length,warnings:[...warnings].map(([type,count])=>({type,count}))};
 }

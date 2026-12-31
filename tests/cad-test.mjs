@@ -88,3 +88,24 @@ test('CAD expanded budgets still reject oversized geometry and buffer allocation
  const entries=Array.from({length:Math.floor(MAX_DWG_VERTICES/97)+1},(_,i)=>e('INSERT',{name:'detail',insertionPoint:p(i%200,Math.floor(i/200)*3)}));
  assert.throws(()=>geometry(db(entries,[block])),/предел геометрии/);
 });
+
+test('CAD leaf instancing preserves the same placed geometry and inherited layer/color',()=>{
+ const children=Array.from({length:40},(_,i)=>e('LINE',{colorIndex:0,startPoint:p(i,0),endPoint:p(i,2)}));
+ const b={name:'repeat',basePoint:p(2,1),entities:children};
+ const inserts=[e('INSERT',{name:'repeat',layer:'walls',colorIndex:1,insertionPoint:p(30,40),rotation:Math.PI/2,xScale:2,yScale:2}),e('INSERT',{name:'repeat',layer:'walls',colorIndex:1,insertionPoint:p(100,50),xScale:-1,yScale:1}),e('INSERT',{name:'repeat',layer:'walls',colorIndex:2,insertionPoint:p(50,60)})];
+ const d=db(inserts,[b],[{name:'walls',colorIndex:7}]),flat=geometry(d),inst=geometry(d,{instanced:true});
+ assert.equal(inst.templates.length,2);assert.equal(inst.instances.length,3);assert.equal(inst.drawn,flat.drawn);assert.equal(inst.virtualVertices,flat.vertices);assert.equal(inst.vertices,160);
+ const lines=(groups,m=[1,0,0,1,0,0])=>groups.flatMap(g=>{const out=[];for(let i=0;i<g.data.length;i+=6){const [x,y,a,b]=g.data.subarray(i,i+4);const q=(x,y)=>[Math.round((m[0]*x+m[2]*y+m[4])*1e6),Math.round((m[1]*x+m[3]*y+m[5])*1e6)];out.push(JSON.stringify([g.layer,g.color,q(x,y),q(a,b)]))}return out});
+ assert.deepEqual(inst.instances.flatMap(i=>lines(inst.templates[i.template].groups,i.m)).sort(),lines(flat.groups).sort());
+});
+test('CAD repeated dense leaf block stores one template rather than millions of copies',async()=>{
+ const {shouldInstance,uniformScale}=await import('../cad/instances.mjs');
+ const block={name:'detail',basePoint:p(0,0),entities:Array.from({length:1000},(_,i)=>e('LINE',{startPoint:p(i,0),endPoint:p(i,1)}))};
+ const entities=Array.from({length:1500},(_,i)=>e('INSERT',{name:'detail',insertionPoint:p(i*2,0)})),d=db(entities,[block]);
+ assert.equal(shouldInstance(d),true);const g=geometry(d,{instanced:true});assert.equal(g.templates.length,1);assert.equal(g.instances.length,1500);assert.equal(g.vertices,2000);assert.equal(g.virtualVertices,3000000);assert.equal(g.drawn,1500000);
+ assert.equal(uniformScale([0,2,-2,0,0,0]),2);assert.equal(uniformScale([2,0,0,3,0,0]),0);
+});
+test('CAD text and nested block references retain ordinary expansion',()=>{
+ const b={name:'labelled',basePoint:p(0,0),entities:[...Array.from({length:32},(_,i)=>e('LINE',{startPoint:p(i,0),endPoint:p(i,1)})),e('TEXT',{startPoint:p(1,2),textHeight:2,text:'label'})]};
+ const g=geometry(db([e('INSERT',{name:'labelled',insertionPoint:p(10,20)})],[b]),{instanced:true});assert.equal(g.instances.length,0);assert.equal(g.texts.length,1);assert.deepEqual([g.texts[0].x,g.texts[0].y],[11,22]);
+});
