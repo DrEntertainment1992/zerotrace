@@ -22,3 +22,16 @@ test('CAD zoom reveals more labels, pan and layers respected',()=>{
  assert.equal(labelLayout(t,mode({visible:new Map([['0',false]])}),m).items.length,0);
  assert.equal(labelLayout(t,mode({cx:100000}),m).items.length,0);
 });
+
+test('Reader chooses drawn text, but also finds a hidden label by its anchor',async()=>{
+ const {hitLabel}=await import('../cad/labels.mjs');
+ const a=legend(0,0,'long text',1),b=legend(-3,2,'hidden',1),r=labelLayout([a,b],mode(),m);
+ assert.equal(hitLabel(r,{x:205,y:152}),a);assert.equal(hitLabel(r,{x:175,y:158}),b);
+ assert.equal(hitLabel(r,{x:5,y:5}),null);
+});
+test('Reader shows all matching sheet text including hidden labels, without other sheets or layers',async()=>{
+ const {sheetLabels}=await import('../cad/labels.mjs');
+ const a=legend(0,0,'full text',1),b=legend(5,5,'2',1),c=legend(100,50,'other sheet',1),d={...b,layer:'off'};
+ assert.deepEqual(sheetLabels([a,b,c,d],[-1,-1,20,20],new Map([['off',false]])),[a,b]);
+ assert.equal(sheetLabels([a,b,c,d],null,new Map()).length,4);
+});

@@ -21,7 +21,7 @@ export function labelLayout(texts,options,measure){
   if(box[2]<0||box[0]>w||box[3]<0||box[1]>h)continue;
   candidates.push({i,t,x,y,size,natural,lines,box,angle,expanded:size>natural+.01});
  }
- if(!readable)return {items:candidates,visible:candidates.length,hidden:0};
+ if(!readable)return {items:candidates,candidates,visible:candidates.length,hidden:0};
  // Native-size labels get priority. Enlarge small labels only when there's room.
  // Grid occupancy keeps dense table drawings inexpensive.
  const order=candidates.sort((a,b)=>Number(a.expanded)-Number(b.expanded)||b.natural-a.natural||a.i-b.i);
@@ -36,5 +36,17 @@ export function labelLayout(texts,options,measure){
   if(a.expanded&&keys.some(k=>cells.has(k)))continue;
   keys.forEach(k=>cells.add(k));items.push(a);
  }
- return {items,visible:candidates.length,hidden:candidates.length-items.length};
+ return {items,candidates,visible:candidates.length,hidden:candidates.length-items.length};
+}
+
+// A tap may target a displayed label or an anchor hidden by decluttering.
+export function hitLabel(layout,p,reach=18){
+ const d=(a)=>Math.hypot(p.x-a.x,p.y-a.y);
+ const direct=layout.items.filter(a=>p.x>=a.box[0]&&p.x<=a.box[2]&&p.y>=a.box[1]&&p.y<=a.box[3]);
+ if(direct.length)return direct.sort((a,b)=>d(a)-d(b)||a.i-b.i)[0].t;
+ const near=layout.candidates.filter(a=>d(a)<=reach).sort((a,b)=>d(a)-d(b)||a.i-b.i);
+ return near[0]?.t??null;
+}
+export function sheetLabels(texts,bounds,visible){
+ return texts.filter(t=>visible.get(t.layer)!==false&&(!bounds||(t.x>=bounds[0]&&t.x<=bounds[2]&&t.y>=bounds[1]&&t.y<=bounds[3])));
 }
