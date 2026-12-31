@@ -1,5 +1,5 @@
 import {createCapture} from './capture.js?v=009';
-import {TARGETS,convertFile,makeArchive,limits} from './core.js?v=013';
+import {TARGETS,convertFile,makeArchive,limits} from './core.js?v=0152';
 import {inspectInput} from './input-detect.js?v=008';
 import {MAX_FILES,MAX_RESULTS,MiB} from './formats.js?v=007';
 const $=id=>document.getElementById(id);

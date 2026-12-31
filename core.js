@@ -50,7 +50,7 @@ export async function makeArchive(files,remaining=MAX_RESULTS,signal){
 }
 function waitWorker(input,type,target,options,policy,signal){
  abortCheck(signal);return new Promise((ok,fail)=>{
-  const w=new Worker(new URL('./magick-worker.js?v=006',import.meta.url),{type:'module'});
+  const w=new Worker(new URL('./magick-worker.js?v=0152',import.meta.url),{type:'module'});
   let done=false;const finish=(error,result)=>{if(done)return;done=true;clearTimeout(timer);signal?.removeEventListener('abort',cancel);w.terminate();error?fail(error):ok(result)};
   const cancel=()=>finish(new DOMException('Отменено','AbortError'));
   const timer=setTimeout(()=>finish(Error('Лимит времени обработки; попробуйте меньшее изображение.')),60000);
@@ -147,7 +147,10 @@ export async function convertFile(file,type,target,options={},onResult=()=>{},on
  }
  const raw=await file.arrayBuffer(),info=imageInfo(new Uint8Array(raw),type);
  // Reject unsafe declared image sizes before invoking the WASM decoder.
- if((info.bits||[]).some(b=>b>8))throw Error("16-битный/HDR исходник не поддерживается без потери точности.");
+ if((info.bits||[]).some(b=>b>8)){
+  if(type==='PNG'&&target==='PDF'&&info.bits[0]===16){if(o.resize&&Math.max(info.width,info.height)>Number(o.resize))throw Error('Для исходного 16-битного PNG выберите размер «Оригинал».');abortCheck(signal);onProgress(info.width+'×'+info.height+', точное встраивание 16 бит в PDF');const r=await waitWorker(raw,type,target,o,policy,signal);abortCheck(signal);onResult(resultFile(r,base+'.pdf'));return}
+  throw Error('Для 16-битного/HDR исходника этот выходной формат пока не поддерживается без потери точности.');
+ }
  planSize(info,o,policy);abortCheck(signal);onProgress(`${info.width}×${info.height}, локальный кодек`);
  const r=await waitWorker(raw,type,target,o,policy,signal);
  abortCheck(signal);onResult(resultFile(r,`${base}.${EXT[target]}`));

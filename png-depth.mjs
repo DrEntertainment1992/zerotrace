@@ -57,14 +57,33 @@ export function labelSDR(png,original=null){const p=parsePNG(png);if(p.depth!==8
  return join([SIG,p.list[0].raw,profile,...(physical?[physical.raw]:[]),...p.list.slice(1).filter(c=>!['iCCP','sRGB','gAMA','cHRM','pHYs','cICP','mDCv','cLLi','sBIT','eXIf'].includes(c.type)).map(c=>c.raw)])}
 // A PDF image stream can retain 16-bit samples; PNG embedding via pdf-lib's
 // convenience embedPng would reduce them to 8. Use explicit PDF XObjects.
-export async function export16PDF(png,mobile=false){
- const p=parsePNG(png),{profile,dpi,cicp}=inspect16(p,mobile);if(cicp)throw Error('HDR/CICP PDF без изменения цветового пространства пока не поддерживается. Сохраните PNG.');if(![2,6].includes(p.color))throw Error('Для PDF требуется RGB16');const {raw,stride,ch}=decodeRows(p),pixels=p.width*p.height,color=new Uint8Array(pixels*6),alpha=ch===4?new Uint8Array(pixels*2):null;
- for(let y=0;y<p.height;y++)for(let x=0;x<p.width;x++){const i=y*stride+1+x*ch*2,j=y*p.width+x;color.set(raw.subarray(i,i+6),j*6);if(alpha)alpha.set(raw.subarray(i+6,i+8),j*2)}
+// A PNG cICP chunk has no portable equivalent in the core PDF imaging model.
+// For an HDR source with an existing RGB ICC, embed exact 16-bit image samples
+// using that original ICC as the page fallback and preserve the original color
+// signalling in a sanitized PNG attachment. HDR display is viewer-dependent.
+// https://pdfa.org/faq-on-hdr-in-pdf/
+export async function export16PDF(png,mobile=false,{preserveHDR=false,remaining=60*MiB}={}){
+ const p=parsePNG(png),{profile,dpi,cicp,hdr,derivedDensity,transparent}=inspect16(p,mobile);
+ if(cicp&&!preserveHDR)throw Error('HDR/CICP PDF без изменения цветового пространства пока не поддерживается. Сохраните PNG.');
+ if(cicp&&!profile&&!(cicp.primaries===1&&cicp.transfer===13))throw Error('PNG содержит cICP без исходного совместимого ICC; отображение цветов в PDF нельзя гарантировать. Сохраните PNG.');
+ const {raw,stride,ch}=decodeRows(p),pixels=p.width*p.height,gray=p.color===0||p.color===4,hasAlpha=p.color===4||p.color===6,withAlpha=hasAlpha||!!transparent,color=new Uint8Array(pixels*6),alpha=withAlpha?new Uint8Array(pixels*2):null,src=new DataView(raw.buffer,raw.byteOffset,raw.byteLength),cd=new DataView(color.buffer),ad=alpha?new DataView(alpha.buffer):null;
+ for(let y=0;y<p.height;y++)for(let x=0;x<p.width;x++){
+  const i=y*stride+1+x*ch*2,j=y*p.width+x;if(!gray)color.set(raw.subarray(i,i+6),j*6);else{const v=src.getUint16(i);for(let k=0;k<3;k++)cd.setUint16(j*6+k*2,v)}
+  if(alpha)ad.setUint16(j*2,hasAlpha?src.getUint16(i+(ch-1)*2):transparent.every((v,k)=>src.getUint16(i+k*2)===v)?0:65535)
+ }
  const {PDFDocument,PDFName,drawObject,concatTransformationMatrix,pushGraphicsState,popGraphicsState}=await import('./vendor/pdf-lib/pdf-lib.mjs');const doc=await PDFDocument.create({updateMetadata:false}),ctx=doc.context,n=s=>PDFName.of(s);
- let space=n('DeviceRGB');if(profile){const ref=ctx.register(ctx.stream(zlibSync(profile),{N:3,Alternate:'DeviceRGB',Filter:'FlateDecode'}));space=ctx.obj([n('ICCBased'),ref])}
- // Otherwise use an explicit standard sRGB profile only if source declares sRGB.
- else if(single(p,'sRGB')){const ref=ctx.register(ctx.stream(zlibSync(standardSRGB()),{N:3,Alternate:'DeviceRGB',Filter:'FlateDecode'}));space=ctx.obj([n('ICCBased'),ref])}
+ let space=n('DeviceRGB'),pageProfile=profile;
+ if(!pageProfile&&(single(p,'sRGB')||cicp?.primaries===1&&cicp?.transfer===13))pageProfile=standardSRGB();
+ if(pageProfile){const ref=ctx.register(ctx.stream(zlibSync(pageProfile),{N:3,Alternate:'DeviceRGB',Filter:'FlateDecode'}));space=ctx.obj([n('ICCBased'),ref])}
  const params={Type:'XObject',Subtype:'Image',Width:p.width,Height:p.height,BitsPerComponent:16,ColorSpace:space,Filter:'FlateDecode'};
  if(alpha)params.SMask=ctx.register(ctx.stream(zlibSync(alpha,{level:3}),{Type:'XObject',Subtype:'Image',Width:p.width,Height:p.height,BitsPerComponent:16,ColorSpace:'DeviceGray',Filter:'FlateDecode'}));
- const ref=ctx.register(ctx.stream(zlibSync(color,{level:3}),params)),d=dpi||{x:96,y:96},w=p.width*72/d.x,h=p.height*72/d.y;if(!Number.isFinite(w)||!Number.isFinite(h)||w<.01||h<.01||w>14400||h>14400)throw Error('Физический размер PDF превышает предел');const page=doc.addPage([w,h]),name=page.node.newXObject('Photo16',ref);page.pushOperators(pushGraphicsState(),concatTransformationMatrix(w,0,0,h,0,0),drawObject(name),popGraphicsState());const bytes=await doc.save({useObjectStreams:true,addDefaultPage:false,updateFieldAppearances:false});if(bytes.length>60*MiB)throw Error('PDF превышает 60 МиБ');return {bytes,width:p.width,height:p.height,mime:'application/pdf',depth16:true,metadata:{sourceDpi:dpi,outputDpi:d,iccPresent:!!profile,iccPreserved:!!profile,sourceDepth:16}}
+ const ref=ctx.register(ctx.stream(zlibSync(color,{level:3}),params)),d=dpi||{x:96,y:96},w=p.width*72/d.x,h=p.height*72/d.y;if(!Number.isFinite(w)||!Number.isFinite(h)||w<.01||h<.01||w>14400||h>14400)throw Error('Физический размер PDF превышает предел');const page=doc.addPage([w,h]),name=page.node.newXObject('Photo16',ref);page.pushOperators(pushGraphicsState(),concatTransformationMatrix(w,0,0,h,0,0),drawObject(name),popGraphicsState());
+ let archive=false;if(cicp){const keep=new Set(['iCCP','sRGB','gAMA','cHRM','pHYs','cICP','mDCv','cLLi','sBIT','tRNS','IDAT']);
+  // No EXIF/text chunks, thumbnails, or other private metadata in the attachment.
+  const sanitized=join([SIG,p.list[0].raw,...p.list.filter(t=>keep.has(t.type)&&t.type!=='IDAT'&&!(derivedDensity&&t.type==='pHYs')).map(t=>t.raw),...(derivedDensity?[chunk('pHYs',derivedDensity)]:[]),...p.list.filter(t=>t.type==='IDAT').map(t=>t.raw),chunk('IEND',new Uint8Array())]);
+  await doc.attach(sanitized,'source-color16.png',{mimeType:'image/png',description:'16-bit source pixels and color encoding, private metadata removed'});archive=true
+ }
+ const bytes=await doc.save({useObjectStreams:true,addDefaultPage:false,updateFieldAppearances:false});if(bytes.length>Math.min(60*MiB,remaining))throw Error('PDF превышает допустимый размер');
+ const note=archive?'16 бит без перекодирования. Исходный ICC и cICP сохранены (PNG во вложениях PDF). Страница использует ICC; отображение HDR зависит от программы просмотра.'+(dpi?'':' Исходный DPI отсутствовал; размер страницы рассчитан при 96 DPI.'):'16 бит без снижения точности. '+(profile?'Исходный ICC сохранён.':'Исходный ICC отсутствовал.')+(dpi?'':' Исходный DPI отсутствовал; размер страницы рассчитан при 96 DPI.');
+ return {bytes,width:p.width,height:p.height,mime:'application/pdf',depth16:true,hdr:!!hdr,metadata:{sourceDpi:dpi,outputDpi:d,iccPresent:!!profile,iccPreserved:!!profile,profileBytes:profile?.length??0,sourceDepth:16,pdfHDRArchive:archive,note}}
 }

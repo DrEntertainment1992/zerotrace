@@ -7,5 +7,5 @@ export function photoHeader(raw,type){
 }
 export function describePhotoError(header,size,mobile,message){
  const h=header||{},meta=[h.type||'не определён',Number.isFinite(size)?(size/MiB).toFixed(2)+' МиБ':'',h.width&&h.height?h.width+' × '+h.height:'',h.bits?.length?h.bits.join('/')+' бит (заголовок)':''].filter(Boolean).join(' · ');
- return 'ZeroTrace V0.15.1\n'+meta+'\nРежим: '+(mobile?'мобильный':'настольный')+(h.type==='PNG'?'\nPNG: color='+h.color+'; interlace='+h.interlace+'; tags='+h.tags?.join(', ')+(h.cicp?' · cICP='+h.cicp.join('/'):''):'')+'\nПричина: '+String(message||'Не удалось открыть файл').slice(0,600)
+ return 'ZeroTrace V0.15.2\n'+meta+'\nРежим: '+(mobile?'мобильный':'настольный')+(h.type==='PNG'?'\nPNG: color='+h.color+'; interlace='+h.interlace+'; tags='+h.tags?.join(', ')+(h.cicp?' · cICP='+h.cicp.join('/'):''):'')+'\nПричина: '+String(message||'Не удалось открыть файл').slice(0,600)
 }
