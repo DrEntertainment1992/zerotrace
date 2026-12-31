@@ -17,3 +17,24 @@ test('erased page keeps a compatible embedded ICC exactly; incompatible ICC is r
  const r=await exportEditedPDF(b,source,ops,{dpi:300,viewportFor:async()=>vp(width,height),renderErased:async(_,__,d)=>makePNG(d.w,d.h)});const a=await inspectPDFColor(b),z=await inspectPDFColor(r.bytes);assert.deepEqual(z.icc,a.icc);assert.equal(z.sourceMatched,true);
  const w=new Uint8Array(await fs.readFile(new URL('./fixtures/pdf-wide.pdf',import.meta.url)));const ws=await inspectEditable(w);await assert.rejects(exportEditedPDF(w,ws,ops,{dpi:300,viewportFor:async()=>vp(100,100),renderErased:async()=>{throw Error('must not render')}}),/несовместимые|цветовых/);
 });
+
+import {textBounds,hitText,placeText,applyTextHistory} from '../text-objects.mjs';
+test('text selection prefers exact topmost hit, supports multiline and touch tolerance',()=>{
+ const measure=(s,size)=>s.length*size*.5;
+ const a={type:'text',text:'abc\ndef',x:10,y:20,size:20,color:'#000000'},b={...a,x:30,y:25};
+ assert.ok(Math.abs(textBounds(a,measure).h-48.6)<1e-9);assert.equal(textBounds(a,measure).w,30);
+ assert.equal(hitText([a,b],{x:35,y:30},measure,15),1);
+ assert.equal(hitText([a,b],{x:19,y:30},measure,15),0);
+ assert.equal(hitText([a],{x:5,y:30},measure,8),0);
+ assert.equal(hitText([a,{type:'erase',x:10,y:20,w:30,h:50}],{x:20,y:30},measure,8),-1);
+});
+test('moving and resizing text replaces one object and undo redo restore exactly',()=>{
+ const measure=(s,size)=>s.length*size*.5;
+ const original={type:'text',text:'ABC',x:10,y:20,size:12,color:'#123456'};
+ const after=placeText({...original,size:24},80,90,100,100,measure);
+ assert.equal(after.x,64);assert.ok(after.y+textBounds(after,measure).h<=100);
+ const list=[original,{type:'erase',x:0,y:0,w:1,h:1,color:'#ffffff'}],entry={slot:0,before:original,o:after};
+ applyTextHistory(list,entry);assert.equal(list.length,2);assert.equal(list[0],after);
+ applyTextHistory(list,entry,true);assert.equal(list[0],original);
+ applyTextHistory(list,entry);assert.equal(list[0],after);
+});

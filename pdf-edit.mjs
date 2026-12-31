@@ -1,3 +1,4 @@
+import {textBounds,hitText,placeText,applyTextHistory} from './text-objects.mjs?v=0153';
 import {pixelRect,clampMove,MAX_MOVES} from './photo-move.mjs?v=0151';
 import {paintLayerPreview,strokeSelection} from './photo-move-ui.mjs?v=0151';
 import {createCapture} from './capture.js?v=009';
@@ -9,6 +10,9 @@ import {MAX_INPUT,MAX_OPS,inspectEditable,rectangle,paintOperations,exportEdited
 const $=id=>document.getElementById(id),policy=limits(),capture=createCapture($('capture'));
 let source=null,doc=null,task=null,bytes=null,file=null,index=0,zoom=1,mode='pan',view=null,renderJob=null,epoch=0,busy=false,opening=false,gesture=null,ready=false,url=null,result=null,fontBytes=null;
 const operations=new Map(),undos=[],redos=[];
+let selectedText=-1;
+const measureCanvas=document.createElement('canvas'),measureCtx=measureCanvas.getContext('2d');
+function measureText(t,size){measureCtx.font=size+'px EditorSans, sans-serif';return measureCtx.measureText(t).width}
 let pdfjs,photo=null,photoImage=null,photoWorker=null,photoPending=null,pendingHDR=null,selection=null,floating=null,selectionPan=false;
 const supportedPhotos=new Set(['PNG','JPEG','HEIC','AVIF','BMP','TIFF']);
 function stopPhotoWorker(){if(photoPending){clearTimeout(photoPending.timer);photoPending.reject(new DOMException('Отменено','AbortError'));photoPending=null}photoWorker?.terminate();photoWorker=null}
@@ -23,7 +27,7 @@ function cleanResult(){if(url)URL.revokeObjectURL(url);url=null;result=null;$('r
 function ops(){return operations.get(index)||[]}
 function checkOpen(token){if(token!==epoch)throw new DOMException('Отменено','AbortError')}
 function clearCanvas(c){c.width=c.height=0}
-async function reset(){epoch++;pendingHDR=null;selection=floating=null;selectionPan=false;mode='pan';$('select-options').hidden=true;$('hdr-choice').hidden=true;$('hdr-diagnostic').value='';$('copy-hdr-diagnostic').textContent='Скопировать диагностику';ready=false;opening=false;busy=false;gesture=null;renderJob?.cancel();renderJob=null;const old=task;task=null;doc=null;source=null;bytes=null;file=null;stopPhotoWorker();if(photoImage)photoImage.src='';photoImage=null;photo=null;setPhotoMode(false);operations.clear();undos.length=redos.length=0;cleanResult();capture.cancel();capture.show([]);clearCanvas($('page-canvas'));clearCanvas($('marks'));$('editor').hidden=true;$('open-area').hidden=false;$('pdf-file').disabled=false;$('photo-file').disabled=false;$('pick-photo').setAttribute('aria-disabled','false');$('export-progress').hidden=true;$('cancel').hidden=true;if(old)await old.destroy().catch(()=>{});}
+async function reset(){selectText(-1,true);epoch++;pendingHDR=null;selection=floating=null;selectionPan=false;mode='pan';$('select-options').hidden=true;$('hdr-choice').hidden=true;$('hdr-diagnostic').value='';$('copy-hdr-diagnostic').textContent='Скопировать диагностику';ready=false;opening=false;busy=false;gesture=null;renderJob?.cancel();renderJob=null;const old=task;task=null;doc=null;source=null;bytes=null;file=null;stopPhotoWorker();if(photoImage)photoImage.src='';photoImage=null;photo=null;setPhotoMode(false);operations.clear();undos.length=redos.length=0;cleanResult();capture.cancel();capture.show([]);clearCanvas($('page-canvas'));clearCanvas($('marks'));$('editor').hidden=true;$('open-area').hidden=false;$('pdf-file').disabled=false;$('photo-file').disabled=false;$('pick-photo').setAttribute('aria-disabled','false');$('export-progress').hidden=true;$('cancel').hidden=true;if(old)await old.destroy().catch(()=>{});}
 async function font(){if(!fontBytes){const r=await fetch(new URL('./vendor/pdf-editor/editor-sans.ttf',import.meta.url),{credentials:'omit',cache:'force-cache'});if(!r.ok)throw Error('Шрифт не загрузился');fontBytes=new Uint8Array(await r.arrayBuffer());await document.fonts.load('16px EditorSans')}return fontBytes}
 async function open(f,allowSDR=false){if(opening||busy||!f)return;await reset();const token=epoch;opening=true;$('pdf-file').disabled=true;$('photo-file').disabled=true;$('pick-photo').setAttribute('aria-disabled','true');note('Открываем файл…');let header=null;try{
  if(f.size>MAX_INPUT||f.size<6)throw Error('Выберите PDF или изображение до 20 МиБ');const raw=new Uint8Array(await f.arrayBuffer());checkOpen(token);const type=detectBytes(raw,'');header=type==='PDF'?null:photoHeader(raw,type);if(type!=='PDF'&&!supportedPhotos.has(type))throw Error('Выберите PDF, PNG, JPEG, HEIC, AVIF, BMP или TIFF');
@@ -37,9 +41,9 @@ async function open(f,allowSDR=false){if(opening||busy||!f)return;await reset();
  index=0;zoom=1;mode='pan';$('file-name').textContent=f.name;$('file-info').textContent=doc.numPages+' стр. · '+(f.size<MiB?Math.max(1,Math.round(f.size/1024))+' КиБ':(f.size/MiB).toFixed(2)+' МиБ');$('page').replaceChildren();for(let i=1;i<=doc.numPages;i++){$('page').append(new Option(String(i),String(i-1)))}setPhotoMode(false)}
  await captureDone;checkOpen(token);$('open-area').hidden=true;$('editor').hidden=false;await renderPage();checkOpen(token);opening=false;setMode('pan');note(photo?(photo.sdrCopy?'SDR-копия открыта. Выберите текст или ластик.':'Фото открыто. Выберите текст или ластик.'):'Документ открыт. Выберите текст или ластик.');
  }catch(e){if(token===epoch){await reset();note(e.message||'Не удалось открыть файл',true);if(e.canSDR&&!allowSDR){pendingHDR=f;$('hdr-diagnostic').value=describePhotoError(header,f.size,policy.mobile,e.message);$('hdr-choice').hidden=false;}}}}
-function updateControls(){const locked=busy||!ready;$('prev').disabled=locked||index===0;$('next').disabled=locked||!doc||index>=doc.numPages-1;$('page').disabled=locked||!!photo;$('zoom-out').disabled=locked||zoom<=1;$('zoom-in').disabled=locked||zoom>=4;$('zoom-fit').disabled=locked;$('zoom-fit').textContent=Math.round(zoom*100)+'%';$('undo').disabled=locked||!undos.length;$('redo').disabled=locked||!redos.length;$('save').disabled=locked||!undos.length||!!floating;$('close').disabled=busy;for(const t of ['pan','text','erase','select','patch'])$('tool-'+t).disabled=locked;for(const id of ['new-text','text-size','text-color','erase-color','white','black','dpi','photo-format'])$(id).disabled=busy;}
+function updateControls(){const locked=busy||!ready;$('prev').disabled=locked||index===0;$('next').disabled=locked||!doc||index>=doc.numPages-1;$('page').disabled=locked||!!photo;$('zoom-out').disabled=locked||zoom<=1;$('zoom-in').disabled=locked||zoom>=4;$('zoom-fit').disabled=locked;$('zoom-fit').textContent=Math.round(zoom*100)+'%';$('undo').disabled=locked||!undos.length;$('redo').disabled=locked||!redos.length;$('save').disabled=locked||!undos.length||!!floating;$('close').disabled=busy;for(const t of ['pan','text','erase','select','patch'])$('tool-'+t).disabled=locked;for(const id of ['new-label','new-text','text-size','text-color','erase-color','white','black','dpi','photo-format'])$(id).disabled=busy;}
 const isRegionMode=m=>m==='select'||m==='patch';
-function setMode(m){if(isRegionMode(m)&&!photo)return;if(m!==mode||!isRegionMode(m)){selection=floating=null}selectionPan=false;mode=m;gesture=null;for(const t of ['pan','text','erase','select','patch']){$('tool-'+t).classList.toggle('selected',t===m);$('tool-'+t).setAttribute('aria-pressed',String(t===m))}$('text-options').hidden=m!=='text';$('erase-options').hidden=m!=='erase';$('select-options').hidden=!isRegionMode(m);$('move-actions').hidden=m==='patch';$('patch-options').hidden=m!=='patch';$('marks').classList.toggle('editing',m!=='pan'&&ready&&!busy);$('guide').textContent=m==='text'?'Введите текст и коснитесь страницы там, где он должен появиться.':m==='erase'?'Выделите прямоугольник пальцем. Цвет заполнения можно изменить.':m==='patch'?'Обведите надпись или дефект, затем перетащите рамку на похожий чистый фон.':m==='select'?'Выделите область, выберите копирование или вырезание и перетяните слой пальцем.':'Прокручивайте страницу или используйте + и −. Выберите инструмент для правки.';redraw();updateControls()}
+function setMode(m){if(isRegionMode(m)&&!photo)return;if(m!==mode)selectText(-1,true);if(m!==mode||!isRegionMode(m)){selection=floating=null}selectionPan=false;mode=m;gesture=null;for(const t of ['pan','text','erase','select','patch']){$('tool-'+t).classList.toggle('selected',t===m);$('tool-'+t).setAttribute('aria-pressed',String(t===m))}$('text-options').hidden=m!=='text';$('erase-options').hidden=m!=='erase';$('select-options').hidden=!isRegionMode(m);$('move-actions').hidden=m==='patch';$('patch-options').hidden=m!=='patch';$('marks').classList.toggle('editing',m!=='pan'&&ready&&!busy);$('guide').textContent=m==='text'?'Введите новый текст или коснитесь уже добавленной надписи, чтобы переместить её.':m==='erase'?'Выделите прямоугольник пальцем. Цвет заполнения можно изменить.':m==='patch'?'Обведите надпись или дефект, затем перетащите рамку на похожий чистый фон.':m==='select'?'Выделите область, выберите копирование или вырезание и перетяните слой пальцем.':'Прокручивайте страницу или используйте + и −. Выберите инструмент для правки.';redraw();updateControls()}
 async function renderPage(){if(photo&&photoImage){ready=false;gesture=null;updateControls();const base={width:photo.width,height:photo.height},fit=Math.max(100,$('viewport').clientWidth-14)/base.width,cssScale=Math.min(1.7,fit)*zoom,cssW=Math.round(base.width*cssScale),cssH=Math.round(base.height*cssScale),scale=Math.min(cssScale*Math.min(devicePixelRatio||1,2),Math.sqrt((policy.mobile?4000000:8000000)/(base.width*base.height)),8192/base.width,8192/base.height);const target=$('page-canvas');target.width=Math.max(1,Math.ceil(base.width*scale));target.height=Math.max(1,Math.ceil(base.height*scale));const ctx=target.getContext('2d',{alpha:false});ctx.fillStyle='#fff';ctx.fillRect(0,0,target.width,target.height);ctx.drawImage(photoImage,0,0,target.width,target.height);$('paper').style.width=cssW+'px';$('paper').style.height=cssH+'px';$('marks').width=target.width;$('marks').height=target.height;view=base;ready=true;$('marks').classList.toggle('editing',mode!=='pan'&&!selectionPan&&!busy);redraw();updateControls();return}if(!doc)return;ready=false;gesture=null;updateControls();$('marks').classList.remove('editing');const token=epoch,old=renderJob;if(old){old.cancel();try{await old.promise}catch{}}const desired=index,desiredZoom=zoom;let page;try{
  page=await doc.getPage(index+1);if(token!==epoch||index!==desired||zoom!==desiredZoom)return;
  const base=page.getViewport({scale:1});if(!Number.isFinite(base.width)||!Number.isFinite(base.height)||base.width<1||base.height<1||base.width>20000||base.height>20000)throw Error('Размер страницы превышает предел редактора');const fit=Math.max(100,$('viewport').clientWidth-14)/base.width,cssScale=Math.min(1.7,fit)*zoom,cssW=Math.round(base.width*cssScale),cssH=Math.round(base.height*cssScale);let scale=cssScale*Math.min(devicePixelRatio||1,2);scale=Math.min(scale,Math.sqrt((policy.mobile?4000000:8000000)/(base.width*base.height)),8192/base.width,8192/base.height);
@@ -51,16 +55,73 @@ function selectionControls(){
  $('selection-status').textContent=selectionPan?'Прокрутите изображение, затем выключите прокрутку.':floating?(floating.patch?'Потяните рамку на чистый участок. Исходная область заполняется. Затем «Применить».':'Перетащите слой или коснитесь нового места. Затем «Применить».'):mode==='patch'?'Выделите участок с небольшим запасом вокруг дефекта.':selection?'Область '+selection.w+' × '+selection.h+' px. Копировать или вырезать?':'Выделите прямоугольник пальцем. Фрагмент переносится без масштабирования.';
 }
 function redraw(){const c=$('marks');selectionControls();if(!view||!c.width||!c.height)return;const ctx=c.getContext('2d');ctx.clearRect(0,0,c.width,c.height);const sx=c.width/view.width,sy=c.height/view.height;
- const list=ops();if(photo&&(floating||list.some(o=>o.type==='move')))paintLayerPreview(ctx,$('page-canvas'),list,floating,sx,sy);else paintOperations(ctx,list,sx,sy);
+ const list=gesture?.textPreview?ops().map((o,i)=>i===gesture.slot?gesture.textPreview:o):ops();if(photo&&(floating||list.some(o=>o.type==='move')))paintLayerPreview(ctx,$('page-canvas'),list,floating,sx,sy);else paintOperations(ctx,list,sx,sy);
+ if(mode==='text'&&selectedText>=0&&list[selectedText]?.type==='text'){const r=textBounds(list[selectedText],measureText);const box=c.getBoundingClientRect();const px=5*view.width/Math.max(1,box.width),py=5*view.height/Math.max(1,box.height);strokeSelection(ctx,{x:r.x-px,y:r.y-py,w:r.w+2*px,h:r.h+2*py},sx,sy)}
  if(isRegionMode(mode)){if(floating?.patch)strokeSelection(ctx,{x:floating.x,y:floating.y,w:floating.w,h:floating.h},sx,sy);let r=floating?{x:floating.dx,y:floating.dy,w:floating.w,h:floating.h}:gesture?.current?pixelRect(gesture.start,gesture.current,view.width,view.height):selection;if(r)strokeSelection(ctx,r,sx,sy)}
  if(gesture?.current&&mode==='erase'){const r=rectangle(gesture.start,gesture.current);ctx.save();ctx.scale(sx,sy);ctx.globalAlpha=.6;ctx.fillStyle=$('erase-color').value;ctx.fillRect(r.x,r.y,r.w,r.h);ctx.globalAlpha=1;ctx.strokeStyle='#287bd1';ctx.lineWidth=1.5/sx;ctx.setLineDash([4/sx,3/sx]);ctx.strokeRect(r.x,r.y,r.w,r.h);ctx.restore()}}
 function point(e){const r=$('marks').getBoundingClientRect();return {x:Math.min(view.width,Math.max(0,(e.clientX-r.left)*view.width/r.width)),y:Math.min(view.height,Math.max(0,(e.clientY-r.top)*view.height/r.height))}}
-function addOp(o){if(undos.length>=MAX_OPS){note('Достигнут предел 200 действий',true);return}const list=ops();list.push(o);operations.set(index,list);undos.push({index,o});redos.length=0;cleanResult();redraw();updateControls();note('Правок: '+undos.length)}
-const marks=$('marks');marks.addEventListener('pointerdown',e=>{if(!ready||busy||mode==='pan'||selectionPan||gesture||e.button!==0)return;e.preventDefault();const p=point(e);if(isRegionMode(mode)&&floating&&(p.x<floating.dx||p.x>floating.dx+floating.w||p.y<floating.dy||p.y>floating.dy+floating.h))Object.assign(floating,clampMove(floating,p.x-floating.w/2,p.y-floating.h/2,view.width,view.height));gesture={id:e.pointerId,start:p,current:p,...(isRegionMode(mode)&&floating?{dx:floating.dx,dy:floating.dy}:{})};if(isRegionMode(mode)&&!floating)selection=null;if(isRegionMode(mode))redraw();marks.setPointerCapture(e.pointerId)});
-marks.addEventListener('pointermove',e=>{if(gesture?.id!==e.pointerId)return;gesture.current=point(e);if(mode==='erase'||isRegionMode(mode)){if(isRegionMode(mode)&&floating&&gesture.dx!==undefined)Object.assign(floating,clampMove(floating,gesture.dx+gesture.current.x-gesture.start.x,gesture.dy+gesture.current.y-gesture.start.y,view.width,view.height));redraw()}});
-marks.addEventListener('pointerup',e=>{if(gesture?.id!==e.pointerId)return;const p=point(e),g=gesture;gesture=null;marks.releasePointerCapture(e.pointerId);if(isRegionMode(mode)){if(floating){if(g.dx!==undefined)Object.assign(floating,clampMove(floating,g.dx+p.x-g.start.x,g.dy+p.y-g.start.y,view.width,view.height))}else if(Math.hypot(p.x-g.start.x,p.y-g.start.y)>=3){selection=pixelRect(g.start,p,view.width,view.height);if(mode==='patch')startMove(false,true)}redraw();return}if(mode==='erase'){const r=rectangle(g.start,p);if(r.w>=.5&&r.h>=.5)addOp({type:'erase',...r,color:$('erase-color').value});else redraw()}else if(Math.hypot(g.start.x-p.x,g.start.y-p.y)<12){const t=$('new-text').value.trim();if(t)addOp({type:'text',x:p.x,y:p.y,text:t,color:$('text-color').value,size:Number($('text-size').value)});else note('Сначала введите текст.',true)}});
+function recordEdit(entry){
+ if(undos.length>=MAX_OPS){note('Достигнут предел 200 действий',true);return false}
+ const list=ops();applyTextHistory(list,entry);operations.set(index,list);undos.push({index,...entry});redos.length=0;cleanResult();redraw();updateControls();note('Правок: '+undos.length);return true
+}
+function addOp(o){return recordEdit({o})}
+function selectText(i,clearDraft=false){
+ selectedText=i;const o=ops()[i],active=o?.type==='text';
+ if(active){$('new-text').value=o.text;$('text-size').value=String(o.size);$('text-color').value=o.color}
+ else if(clearDraft)$('new-text').value='';
+ $('text-label').textContent=active?'Выбранная надпись':'Новый текст';
+ $('text-selection-note').textContent=active?'Перетащите надпись. Измените размер или цвет.':'Коснитесь страницы или выберите готовую надпись.';
+ $('new-label').disabled=busy;
+}
+function editSelected(changes){
+ const before=ops()[selectedText];if(!ready||busy||mode!=='text'||before?.type!=='text')return;
+ const proposed={...before,...changes};
+ if(!proposed.text.trim()){selectText(selectedText);return}
+ const after=placeText(proposed,proposed.x,proposed.y,view.width,view.height,measureText);
+ if(['x','y','size','color','text'].every(k=>before[k]===after[k]))return;
+ if(!recordEdit({slot:selectedText,before,o:after}))selectText(selectedText);
+}
+$('new-label').onclick=()=>{selectText(-1,true);redraw();$('new-text').focus()};
+$('text-size').onchange=()=>editSelected({size:Number($('text-size').value)});
+$('text-color').onchange=()=>editSelected({color:$('text-color').value});
+$('new-text').onchange=()=>editSelected({text:$('new-text').value.trim()});
+const marks=$('marks');
+marks.addEventListener('pointerdown',e=>{
+ if(!ready||busy||mode==='pan'||selectionPan||gesture||e.button!==0)return;e.preventDefault();const p=point(e);
+ if(mode==='text'){
+  if(document.activeElement===$('new-text'))$('new-text').blur();
+  const r=marks.getBoundingClientRect(),pad=e.pointerType==='touch'?12:5;
+  const slot=hitText(ops(),p,measureText,pad*view.width/r.width,pad*view.height/r.height);
+  if(slot>=0){selectText(slot);gesture={id:e.pointerId,start:p,current:p,slot,before:ops()[slot]};}
+  else {const wasSelected=selectedText>=0;if(wasSelected)selectText(-1,true);gesture={id:e.pointerId,start:p,current:p,dismiss:wasSelected}}
+  redraw();marks.setPointerCapture(e.pointerId);return
+ }
+ if(isRegionMode(mode)&&floating&&(p.x<floating.dx||p.x>floating.dx+floating.w||p.y<floating.dy||p.y>floating.dy+floating.h))Object.assign(floating,clampMove(floating,p.x-floating.w/2,p.y-floating.h/2,view.width,view.height));
+ gesture={id:e.pointerId,start:p,current:p,...(isRegionMode(mode)&&floating?{dx:floating.dx,dy:floating.dy}:{})};if(isRegionMode(mode)&&!floating)selection=null;if(isRegionMode(mode))redraw();marks.setPointerCapture(e.pointerId)
+});
+function dragText(g,p){
+ const r=marks.getBoundingClientRect();
+ if(!g.textPreview&&Math.hypot((p.x-g.start.x)*r.width/view.width,(p.y-g.start.y)*r.height/view.height)<4)return;
+ g.textPreview=placeText(g.before,g.before.x+p.x-g.start.x,g.before.y+p.y-g.start.y,view.width,view.height,measureText);
+}
+marks.addEventListener('pointermove',e=>{
+ if(gesture?.id!==e.pointerId)return;gesture.current=point(e);
+ if(mode==='text'&&gesture.slot!==undefined){dragText(gesture,gesture.current);redraw();return}
+ if(mode==='erase'||isRegionMode(mode)){if(isRegionMode(mode)&&floating&&gesture.dx!==undefined)Object.assign(floating,clampMove(floating,gesture.dx+gesture.current.x-gesture.start.x,gesture.dy+gesture.current.y-gesture.start.y,view.width,view.height));redraw()}
+});
+marks.addEventListener('pointerup',e=>{
+ if(gesture?.id!==e.pointerId)return;const p=point(e),g=gesture;gesture=null;marks.releasePointerCapture(e.pointerId);
+ if(mode==='text'){
+  if(g.slot!==undefined){dragText(g,p);const o=g.textPreview;if(o&&(o.x!==g.before.x||o.y!==g.before.y))recordEdit({slot:g.slot,before:g.before,o});redraw();return}
+  if(g.dismiss)return;
+  const r=marks.getBoundingClientRect();if(Math.hypot((p.x-g.start.x)*r.width/view.width,(p.y-g.start.y)*r.height/view.height)>=12)return;
+  const t=$('new-text').value.trim();if(t){const o=placeText({type:'text',x:p.x,y:p.y,text:t,color:$('text-color').value,size:Number($('text-size').value)},p.x,p.y,view.width,view.height,measureText);if(addOp(o)){selectText(ops().length-1);redraw()}}else note('Сначала введите текст.',true);return
+ }
+ if(isRegionMode(mode)){if(floating){if(g.dx!==undefined)Object.assign(floating,clampMove(floating,g.dx+p.x-g.start.x,g.dy+p.y-g.start.y,view.width,view.height))}else if(Math.hypot(p.x-g.start.x,p.y-g.start.y)>=3){selection=pixelRect(g.start,p,view.width,view.height);if(mode==='patch')startMove(false,true)}redraw();return}
+ if(mode==='erase'){const r=rectangle(g.start,p);if(r.w>=.5&&r.h>=.5)addOp({type:'erase',...r,color:$('erase-color').value});else redraw()}
+});
 marks.addEventListener('pointercancel',()=>{gesture=null;redraw()});
-function changePage(i){if(!ready||busy||!doc||i<0||i>=doc.numPages)return;index=i;$('viewport').scrollTo(0,0);renderPage().catch(()=>{})}
+function changePage(i){if(!ready||busy||!doc||i<0||i>=doc.numPages)return;selectText(-1,true);index=i;$('viewport').scrollTo(0,0);renderPage().catch(()=>{})}
 function changeZoom(z){if(!ready||busy)return;zoom=Math.max(1,Math.min(4,z));renderPage().catch(()=>{})}
 $('prev').onclick=()=>changePage(index-1);$('next').onclick=()=>changePage(index+1);$('page').onchange=()=>changePage(Number($('page').value));$('zoom-in').onclick=()=>changeZoom(zoom+.5);$('zoom-out').onclick=()=>changeZoom(zoom-.5);$('zoom-fit').onclick=()=>changeZoom(1);
 for(const t of ['pan','text','erase','select','patch'])$('tool-'+t).onclick=()=>setMode(t);
@@ -70,8 +131,8 @@ $('patch-feather').oninput=()=>{$('patch-feather-value').textContent=$('patch-fe
 $('apply-region').onclick=()=>{if(!floating)return;const o={...floating};selection=floating=null;if(o.dx===o.x&&o.dy===o.y){redraw();updateControls();return}addOp(o)};
 $('scroll-region').onclick=()=>{selectionPan=!selectionPan;gesture=null;marks.classList.toggle('editing',!selectionPan&&ready&&!busy);redraw()};$('cancel-region').onclick=()=>{selection=floating=null;redraw();updateControls()};
 $('white').onclick=()=>{$('erase-color').value='#ffffff'};$('black').onclick=()=>{$('erase-color').value='#000000'};
-$('undo').onclick=()=>{if(!undos.length||busy)return;selection=floating=null;const a=undos.pop();operations.get(a.index).pop();redos.push(a);cleanResult();if(index!==a.index)changePage(a.index);redraw();updateControls();note('Правок: '+undos.length)};
-$('redo').onclick=()=>{if(!redos.length||busy)return;selection=floating=null;const a=redos.pop(),list=operations.get(a.index)||[];list.push(a.o);operations.set(a.index,list);undos.push(a);cleanResult();if(index!==a.index)changePage(a.index);redraw();updateControls();note('Правок: '+undos.length)};
+$('undo').onclick=()=>{if(!undos.length||busy)return;selection=floating=null;const a=undos.pop();selectText(-1,true);applyTextHistory(operations.get(a.index),a,true);redos.push(a);cleanResult();if(index!==a.index)changePage(a.index);redraw();updateControls();note('Правок: '+undos.length)};
+$('redo').onclick=()=>{if(!redos.length||busy)return;selection=floating=null;const a=redos.pop(),list=operations.get(a.index)||[];selectText(-1,true);applyTextHistory(list,a);operations.set(a.index,list);undos.push(a);cleanResult();if(index!==a.index)changePage(a.index);redraw();updateControls();note('Правок: '+undos.length)};
 let cancelled=false,exportJob=null;
 function presentResult(blob,name,detail){result=blob;url=URL.createObjectURL(result);$('download').href=url;$('download').download=name;$('download').textContent='Скачать '+(blob.type==='image/png'?'PNG':'PDF');$('result-detail').textContent=detail;$('result').hidden=false;try{$('share').hidden=!navigator.canShare?.({files:[new File([result],name,{type:blob.type})]})}catch{$('share').hidden=true}note((blob.type==='image/png'?'PNG':'PDF')+' готов. Исходный файл не изменён.');$('result').scrollIntoView({block:'nearest'})}
 async function paintExportOverlay(list){const c=document.createElement('canvas');c.width=photo.width;c.height=photo.height;try{paintOperations(c.getContext('2d',{alpha:true,colorSpace:'srgb'}),list,1,1);const png=await new Promise(r=>c.toBlob(r,'image/png'));if(!png)throw Error('Не удалось сформировать слой');return await png.arrayBuffer()}finally{clearCanvas(c)}}

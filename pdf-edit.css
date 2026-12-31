@@ -35,3 +35,5 @@
  #select-options #patch-options input[type=range]{width:104px}
  #select-options .pdf-inline:nth-child(3){grid-template-columns:repeat(3,minmax(0,1fr))}
 }
+
+#text-selection-note{margin:8px 0 0;min-height:2.9em}#new-label{margin-left:auto}
