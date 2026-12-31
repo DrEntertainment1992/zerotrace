@@ -1,5 +1,7 @@
+import {createArchiveMotion} from './archive-motion.js?v=011';
 const $=id=>document.getElementById(id);
 const MiB=1024**2, maxFile=30*MiB;
+const motion=createArchiveMotion(document.querySelector('.archive-art'));
 const svgNS='http://www.w3.org/2000/svg';
 function icon(id){const s=document.createElementNS(svgNS,'svg'),u=document.createElementNS(svgNS,'use');u.setAttribute('href','#'+id);s.append(u);s.setAttribute('aria-hidden','true');return s}
 function elt(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e}
@@ -29,7 +31,7 @@ function clearPreview(){
  $('preview').hidden=true;
 }
 function reset(msg='До 30 МиБ · файлы остаются на устройстве'){
- generation++;stopWorker();entries=[];folder='';clearPreview();$('empty').hidden=false;$('browser').hidden=true;$('file-list').replaceChildren();$('breadcrumbs').replaceChildren();$('choose-text').textContent='+ Открыть ZIP';note(msg)
+ generation++;motion.cancel();stopWorker();entries=[];folder='';clearPreview();$('empty').hidden=false;$('browser').hidden=true;$('file-list').replaceChildren();$('breadcrumbs').replaceChildren();$('choose-text').textContent='+ Открыть ZIP';note(msg)
 }
 function navigate(path){
  clearPreview();folder=path;render();
@@ -54,6 +56,7 @@ function render(){
 async function open(file){
  reset('Читаем каталог ZIP…');const token=generation;
  if(!file||file.size>maxFile||file.size<22){note('Выберите ZIP размером до 30 МиБ.');return}
+ const animation=motion.play();
  try{
   const {entries:result}=await ask('open',{file});
   if(token!==generation)return;
@@ -61,7 +64,10 @@ async function open(file){
   const files=entries.filter(e=>!e.directory);
   $('archive-name').textContent=file.name;
   $('archive-summary').textContent=files.length+' файлов · '+size(files.reduce((a,e)=>a+e.size,0))+' после распаковки';
-  $('empty').hidden=true;$('browser').hidden=false;$('choose-text').textContent='Открыть другой ZIP';
+  $('browser').hidden=false;$('choose-text').textContent='Открыть другой ZIP';
+  motion.reveal($('browser'));
+  // The list is usable immediately; hide the opening illustration after its one-shot effect.
+  animation.then(()=>{if(token===generation)$('empty').hidden=true});
   note('Архив открыт. Выберите папку или файл.');render();
  }catch(e){if(token===generation)reset(e.message)}
 }
