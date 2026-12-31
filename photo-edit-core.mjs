@@ -45,3 +45,11 @@ export function editPhoto(png,overlay,target='PNG',requested=limits()){
  });
  if(target==='PNG')return r;if(target==='PDF')return convertMagick(r.bytes,'PNG','PDF',{quality:1,losslessPDF:true,remaining:60*MiB},policy);throw Error('Неизвестный формат результата');
 }
+
+export function prepareMove8(png){
+ const before=physicalChunk(png),profile=readPNG(png,im=>rgbaProfile(im));const out=readPNG(png,im=>{
+ const alpha=im.hasAlpha;if(im.colorSpace===ColorSpace.Gray&&!profile)im.colorSpace=ColorSpace.sRGB;
+ im.colorType=alpha?ColorType.TrueColorAlpha:ColorType.TrueColor;im.settings.setDefine('png:color-type',alpha?'6':'2');im.settings.setDefine('png:bit-depth','8');im.settings.setDefine('png:preserve-iCCP','true');if(profile)im.settings.setDefine('png:exclude-chunk','sRGB');
+ return copyPhysical(im.write('PNG',b=>b.slice()),before)});
+ readPNG(out,im=>{if(!equal(rgbaProfile(im),profile))throw Error('ICC изменился при подготовке слоя')});return out
+}

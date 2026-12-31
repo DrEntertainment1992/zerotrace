@@ -9,3 +9,16 @@
 .photo-pick{display:flex;align-items:center;justify-content:center;max-width:330px;margin:12px auto 0;cursor:pointer}.photo-pick:focus-visible{outline:2px solid #2478cf}.photo-pick[aria-disabled=true]{opacity:.5;pointer-events:none}#photo-options label{justify-content:space-between}#photo-options select{max-width:100%}
 
 .hdr-choice{margin:18px auto 0;max-width:480px}.hdr-choice p{font-size:13px;line-height:1.55}.hdr-choice .secondary{width:100%;margin-top:8px}
+/* Compact photo-edit tools on touch screens, no squashed labels. */
+#editor.photo-mode .page-select,#editor.photo-mode #prev,#editor.photo-mode #next{display:none}
+#select-options .pdf-inline{align-items:center}
+@media(max-width:540px){
+ .pdf-toolbar{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+ .pdf-toolbar .tool,.pdf-toolbar .tool:nth-child(-n+3){width:100%;max-width:none;min-width:0;min-height:44px;white-space:normal;padding:5px;font-size:12px}
+ #select-options .pdf-inline{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:4px;margin-top:3px}
+ #select-options .pdf-inline:nth-child(2){grid-template-columns:1fr 1fr}
+ #select-options .tool{width:100%;min-width:0;min-height:44px;padding:4px;font-size:11px;white-space:normal}
+ #select-options label{font-size:11px;gap:3px;white-space:nowrap}#select-options input[type=color]{width:34px;height:40px}
+ #selection-status{margin:8px 0 2px}
+}
+@media(max-width:540px){#select-options .pdf-inline:nth-child(2){grid-template-columns:repeat(3,minmax(0,1fr))}}
