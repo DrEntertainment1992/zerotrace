@@ -31,7 +31,7 @@ function clearPreview(){
  $('preview').hidden=true;
 }
 function reset(msg='До 30 МиБ · файлы остаются на устройстве'){
- generation++;motion.cancel();stopWorker();entries=[];folder='';clearPreview();$('empty').hidden=false;$('browser').hidden=true;$('file-list').replaceChildren();$('breadcrumbs').replaceChildren();$('choose-text').textContent='+ Открыть ZIP';note(msg)
+ generation++;motion.cancel();stopWorker();entries=[];folder='';clearPreview();$('empty').hidden=false;$('browser').hidden=true;$('file-list').replaceChildren();$('breadcrumbs').replaceChildren();$('choose-text').textContent='Открыть ZIP';note(msg)
 }
 function navigate(path){
  clearPreview();folder=path;render();

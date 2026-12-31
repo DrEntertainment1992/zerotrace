@@ -11,7 +11,7 @@ function status(text,error=false){$('status').textContent=text;$('status').class
 function finishWorker(){app.worker?.terminate();app.worker=null;clearTimeout(app.timer);app.timer=null;$('idle').classList.remove('loading');$('cancel').hidden=true}
 function clear(){
  if(app.expanded)expand(false);
- app.generation++;finishWorker();app.frames=[];app.layouts=[];app.focus=null;app.focusActive=false;app.selectedLayout=-1;app.selectedFrame=-1;app.rotation=0;app.fitLocked=true;setRegion(false);app.file=null;app.data=null;app.paths=[];app.instanceRenderer?.clearCache();app.instanceRenderer=null;app.visible.clear();touches.clear();$('workspace').hidden=true;$('idle').hidden=false;$('pick-text').textContent='+ Открыть DWG';$('layers').replaceChildren();$('warning-list').replaceChildren();
+ app.generation++;finishWorker();app.frames=[];app.layouts=[];app.focus=null;app.focusActive=false;app.selectedLayout=-1;app.selectedFrame=-1;app.rotation=0;app.fitLocked=true;setRegion(false);app.file=null;app.data=null;app.paths=[];app.instanceRenderer?.clearCache();app.instanceRenderer=null;app.visible.clear();touches.clear();$('workspace').hidden=true;$('idle').hidden=false;$('pick-text').textContent='Открыть DWG';$('layers').replaceChildren();$('warning-list').replaceChildren();
  $('filename').textContent='';$('facts').textContent='';$('labels-list').replaceChildren();$('label-search').value='';status('Бета · до 10 МиБ на любом устройстве · только доверенные файлы');
 }
 function resize(){

@@ -35,7 +35,7 @@ function invalidate(){if(url)URL.revokeObjectURL(url);url=null;result=null;$('re
 function button(text,label,action,disabled=false,cls=''){const b=document.createElement('button');b.type='button';b.textContent=text;b.title=label;b.setAttribute('aria-label',label);b.disabled=disabled;b.className=cls;b.onclick=action;return b}
 function render(animate=0){
  const locked=busy||adding,n=entries.length,total=entries.reduce((s,e)=>s+e.file.size,0);
- $('pick').setAttribute('aria-disabled',String(locked));$('files').disabled=locked;$('run').disabled=locked||n<2;$('clear').disabled=locked;$('output-name').disabled=locked;$('queue-info').hidden=!n;$('queue').hidden=!n;$('order-hint').hidden=n<2;$('name-row').hidden=!n;$('queue-total').textContent=n+' / '+MAX_MERGE_FILES+' · '+size(total);
+ $('pick').setAttribute('aria-disabled',String(locked));$('files').disabled=locked;$('run').disabled=locked;$('clear').disabled=locked;$('output-name').disabled=locked;$('queue-info').hidden=!n;$('queue').hidden=!n;$('order-hint').hidden=n<2;$('name-row').hidden=!n;$('queue-total').textContent=n+' / '+MAX_MERGE_FILES+' · '+size(total);
  const li=$('queue');li.replaceChildren();
  entries.forEach((e,i)=>{
   const row=document.createElement('li');row.className='merge-row';const num=document.createElement('span');num.className='merge-number';num.textContent=String(i+1);
@@ -68,7 +68,7 @@ function finish(error,r){
  if(error)status(error,true);else showResult(r);
 }
 $('run').onclick=()=>{
- if(busy||adding||entries.length<2)return;invalidate();busy=true;stopPreviews();render();$('progress').hidden=false;$('progress').value=0;$('cancel').hidden=false;status('Подготавливаем файлы…');
+ if(busy||adding)return;if(entries.length<2){$('files').click();return}invalidate();busy=true;stopPreviews();render();$('progress').hidden=false;$('progress').value=0;$('cancel').hidden=false;status('Подготавливаем файлы…');
  const gen=++generation;
  try{
   worker=new Worker(new URL('./merge-worker.mjs?v=013',import.meta.url),{type:'module'});
