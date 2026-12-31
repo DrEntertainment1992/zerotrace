@@ -22,3 +22,7 @@
 .merge-result p{margin:0 0 4px}
 #order-hint{margin:8px 0 12px}
 @media(max-width:400px){.merge-row{gap:4px;padding:6px}.merge-number{min-width:16px}.merge-moves{gap:2px}.merge-studio .stage{height:185px}.merge-name{gap:5px}}
+/* Preview pixels are separate from the original file used for merging. */
+.merge-thumb{flex:none;display:grid;place-items:center;width:52px;height:52px;border:1px solid #aac5e080;border-radius:10px;overflow:hidden;background:#e6f1fc;color:#527191;font-size:10px;font-weight:650;letter-spacing:.03em}
+.merge-thumb img{display:block;width:100%;height:100%;object-fit:contain;background:#f8fbff}
+@media(max-width:400px){.merge-thumb{width:44px;height:44px}.merge-label strong{font-size:13px}.merge-label small{font-size:11px}}

@@ -1,4 +1,4 @@
-import {createArchiveMotion} from './archive-motion.js?v=011';
+import {createArchiveMotion} from './archive-motion.js?v=0131';
 const $=id=>document.getElementById(id);
 const MiB=1024**2, maxFile=30*MiB;
 const motion=createArchiveMotion(document.querySelector('.archive-art'));
@@ -64,10 +64,12 @@ async function open(file){
   const files=entries.filter(e=>!e.directory);
   $('archive-name').textContent=file.name;
   $('archive-summary').textContent=files.length+' файлов · '+size(files.reduce((a,e)=>a+e.size,0))+' после распаковки';
-  $('browser').hidden=false;$('choose-text').textContent='Открыть другой ZIP';
+  // Let the opening stage finish at its original screen position. The ZIP
+  // worker already reads in parallel; the catalogue never interrupts the motion.
+  await animation;
+  if(token!==generation)return;
+  $('empty').hidden=true;$('browser').hidden=false;$('choose-text').textContent='Открыть другой ZIP';
   motion.reveal($('browser'));
-  // The list is usable immediately; hide the opening illustration after its one-shot effect.
-  animation.then(()=>{if(token===generation)$('empty').hidden=true});
   note('Архив открыт. Выберите папку или файл.');render();
  }catch(e){if(token===generation)reset(e.message)}
 }

@@ -4,10 +4,16 @@ export function createArchiveMotion(root){
  const sheet=root.querySelector('.archive-sheet'),front=root.querySelector('.folder-front'),halo=root.querySelector('.archive-halo'),back=root.querySelector('.folder-back');
  const enabled=()=>typeof Element.prototype.animate==='function'&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
  function cancel(){epoch++;for(const a of active)try{a.cancel()}catch{}active=[];try{revealAnimation?.cancel()}catch{}revealAnimation=null}
- function play(){
+ async function play(){
   cancel();
-  if(!enabled())return Promise.resolve();
+  if(!enabled())return;
   const id=epoch;
+  // When reopening from the system picker, WebKit can return before the
+  // newly unhidden stage has painted. Give it a frame before starting.
+  if(typeof requestAnimationFrame==='function')await new Promise(resolve=>{
+   const timeout=setTimeout(resolve,80);requestAnimationFrame(()=>requestAnimationFrame(()=>{clearTimeout(timeout);resolve()}));
+  });
+  if(id!==epoch)return;
   const add=(element,frames,options)=>{try{active.push(element.animate(frames,options))}catch{}};
   const timing={duration:720,easing:'cubic-bezier(.22,.74,.28,1)',fill:'none'};
   add(sheet,[
@@ -26,7 +32,11 @@ export function createArchiveMotion(root){
   add(halo,[{opacity:.55,transform:'scale(.86)'},{opacity:1,transform:'scale(1.18)',offset:.78},{opacity:.8,transform:'scale(1)'}],timing);
   const ring=root.querySelector('.archive-pulse');
   add(ring,[{opacity:0,transform:'translate(-50%,-50%) scale(.7)'},{opacity:0,offset:.53},{opacity:.7,transform:'translate(-50%,-50%) scale(.85)',offset:.65},{opacity:0,transform:'translate(-50%,-50%) scale(1.55)'}],timing);
-  return Promise.allSettled(active.map(a=>a.finished)).then(()=>{if(id===epoch)active=[]});
+  let guard;
+  const completed=Promise.allSettled(active.map(a=>a.finished));
+  await Promise.race([completed,new Promise(resolve=>{guard=setTimeout(resolve,1000)})]);
+  clearTimeout(guard);
+  if(id===epoch){for(const a of active)try{a.cancel()}catch{}active=[]}
  }
  function reveal(panel){
   if(enabled())try{revealAnimation?.cancel();const a=panel.animate([{opacity:0,transform:'translateY(8px)'},{opacity:1,transform:'translateY(0)'}],{duration:280,easing:'ease-out'});revealAnimation=a;a.finished.catch(()=>{}).then(()=>{if(revealAnimation===a)revealAnimation=null})}catch{}
