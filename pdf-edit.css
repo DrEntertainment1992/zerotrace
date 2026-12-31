@@ -22,3 +22,16 @@
  #selection-status{margin:8px 0 2px}
 }
 @media(max-width:540px){#select-options .pdf-inline:nth-child(2){grid-template-columns:repeat(3,minmax(0,1fr))}}
+#patch-options{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+#patch-options[hidden],#move-actions[hidden]{display:none}
+#patch-feather{max-width:130px;accent-color:#287bd1}
+#patch-tone{accent-color:#287bd1;width:18px;height:18px}
+@media(max-width:540px){
+ #editor.photo-mode .pdf-toolbar{grid-template-columns:repeat(4,minmax(0,1fr))}
+ #editor.photo-mode #tool-patch{grid-column:span 2}
+ #select-options #patch-options{display:flex;gap:4px 8px;align-items:center}
+ #select-options #patch-options[hidden]{display:none}
+ #select-options #patch-options label{flex-wrap:wrap;white-space:normal}
+ #select-options #patch-options input[type=range]{width:104px}
+ #select-options .pdf-inline:nth-child(3){grid-template-columns:repeat(3,minmax(0,1fr))}
+}

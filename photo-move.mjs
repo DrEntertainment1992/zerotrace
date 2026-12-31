@@ -1,6 +1,7 @@
 // Pixel-coordinate selection and native scanline movement. No resampling.
 // A rectangle replaces the destination samples, including alpha.
-import {parsePNG,decodeRows,inspect16,pngICC,dpiOf,chunk,codedSample,overlayLinear} from './png-depth.mjs?v=015';
+import {parsePNG,decodeRows,inspect16,pngICC,dpiOf,chunk,codedSample,overlayLinear,linearSample} from './png-depth.mjs?v=015';
+import {patchWeight,patchTone,patchBlend} from './patch-tools.mjs?v=0151';
 import {zlibSync} from './vendor/fflate/fflate.mjs';
 const MiB=1024**2,SIG=Uint8Array.of(137,80,78,71,13,10,26,10);
 export const MAX_MOVES=8;
@@ -20,6 +21,7 @@ export function movePNG(input,op,fill,mobile=false){
  const p=parsePNG(input);if(p.width*p.height>(mobile?4000000:8000000)||p.interlace||![8,16].includes(p.depth)||![0,2,4,6].includes(p.color))throw Error('Этот растр превышает предел точного перемещения');
  bounded(op,p.width,p.height,mobile);const c=p.depth===16?inspect16(p,mobile):null,profile=pngICC(p),dpi=c?.dpi??dpiOf(p),transparent=c?.transparent;
  if(p.depth===8&&p.list.some(t=>t.type==='tRNS'))throw Error('8-битная прозрачность должна быть декодирована перед переносом');
+ if(op.patch&&(!Number.isFinite(op.feather)||op.feather<0||op.feather>100))throw Error('Некорректная растушёвка заплатки');
  if(op.cut&&(!Array.isArray(fill)||fill.length!==3||fill.some(v=>!Number.isInteger(v)||v<0||v>(p.depth===16?65535:255))))throw Error('Не подготовлен цвет заполнения');
  const a=decodeRows(p),bpc=p.depth/8,gray=p.color===0||p.color===4,origAlpha=p.color===4||p.color===6,alpha=origAlpha||!!transparent,ch=alpha?4:3,bpp=ch*bpc,row=1+p.width*bpp,raw=gray||transparent?new Uint8Array(row*p.height):a.raw,ad=new DataView(a.raw.buffer,a.raw.byteOffset,a.raw.byteLength),d=new DataView(raw.buffer,raw.byteOffset,raw.byteLength);
  const read=(k)=>bpc===2?ad.getUint16(k):ad.getUint8(k),write=(k,v)=>bpc===2?d.setUint16(k,v):d.setUint8(k,v),max=bpc===2?65535:255;
@@ -29,9 +31,16 @@ export function movePNG(input,op,fill,mobile=false){
  }
  // Snapshot the complete source before modifying any row, even when regions overlap.
  const cropRow=op.w*bpp,crop=new Uint8Array(cropRow*op.h);
- for(let y=0;y<op.h;y++){const i=(op.y+y)*row+1+op.x*bpp;crop.set(raw.subarray(i,i+cropRow),y*cropRow)}
+ const sx=op.patch?op.dx:op.x,sy=op.patch?op.dy:op.y;
+ for(let y=0;y<op.h;y++){const i=(sy+y)*row+1+sx*bpp;crop.set(raw.subarray(i,i+cropRow),y*cropRow)}
  if(op.cut){const px=new Uint8Array(bpp),view=new DataView(px.buffer);for(let k=0;k<ch;k++){const v=k<3?fill[k]:max;bpc===2?view.setUint16(k*2,v):view.setUint8(k,v)}const strip=new Uint8Array(cropRow);for(let x=0;x<op.w;x++)strip.set(px,x*bpp);for(let y=0;y<op.h;y++)raw.set(strip,(op.y+y)*row+1+op.x*bpp)}
- for(let y=0;y<op.h;y++)raw.set(crop.subarray(y*cropRow,(y+1)*cropRow),(op.dy+y)*row+1+op.dx*bpp);
+ if(op.patch){
+  const readDest=(x,y,k)=>{let i=y*row+1+x*bpp+k*bpc;return bpc===2?d.getUint16(i):d.getUint8(i)},tone=patchTone(op,p.width,p.height,readDest,max,ch),dc=new DataView(crop.buffer),linear=c?.cicp?(v=>linearSample(v,c.cicp.transfer)):null,coded=c?.cicp?(v=>codedSample(v,c.cicp.transfer)):null;
+  for(let y=0;y<op.h;y++)for(let x=0;x<op.w;x++){const weight=patchWeight(x,y,op.w,op.h,op.feather);if(weight<=0)continue;const i=y*cropRow+x*bpp,j=(op.y+y)*row+1+(op.x+x)*bpp;
+   if(weight===1&&tone.every(v=>v===0)){raw.set(crop.subarray(i,i+bpp),j);continue}
+   const old=Array.from({length:ch},(_,k)=>readDest(op.x+x,op.y+y,k)),sample=Array.from({length:ch},(_,k)=>bpc===2?dc.getUint16(i+k*bpc):dc.getUint8(i+k*bpc)),r=patchBlend(old,sample,weight,tone,max,ch,linear,coded);for(let k=0;k<ch;k++)write(j+k*bpc,r[k])
+  }
+ }else for(let y=0;y<op.h;y++)raw.set(crop.subarray(y*cropRow,(y+1)*cropRow),(op.dy+y)*row+1+op.dx*bpp);
  const h=p.list[0].data.slice();h[9]=alpha?6:2;const keep=new Set(['iCCP','sRGB','gAMA','cHRM','pHYs','cICP','mDCv']);
  const bytes=concatenate([SIG,chunk('IHDR',h),...p.list.filter(t=>keep.has(t.type)&&!(c?.derivedDensity&&t.type==='pHYs')).map(t=>t.raw),...(c?.derivedDensity?[chunk('pHYs',c.derivedDensity)]:[]),chunk('IDAT',zlibSync(raw,{level:3})),chunk('IEND',new Uint8Array())]);
  return {bytes,width:p.width,height:p.height,mime:'image/png',depth16:p.depth===16,hdr:!!c?.hdr,cicp:!!c?.cicp,metadata:{sourceDpi:dpi,outputDpi:dpi,iccPresent:!!profile,iccPreserved:!!profile,sourceDepth:p.depth}}
