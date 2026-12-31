@@ -60,3 +60,23 @@ test('preview fits portrait and landscape in a phone viewport without cropping',
  assert.equal(fitPreview(0,0,360,195),null);
  assert.deepEqual(fitPreview(1920,1080,960,540),{width:960,height:540})
 });
+
+import {audioWindow,audioSourceTime,volumeGain} from '../video-audio.mjs';
+test('sound track trim, offset, volume and project-end guard',()=>{
+ const t={start:100,end:900,offset:400,volume:50};assert.deepEqual(audioWindow(t,1000,1000),{start:100,end:700,offset:400,gain:.5,active:true});
+ assert.equal(audioSourceTime(t,300,1000),null);assert.equal(audioSourceTime(t,500,1000),200);assert.throws(()=>volumeGain(150));
+});
+test('video editor mixes independent audio with offset and clip sound volume',async()=>{
+ const c=await create(),r=await exportVideo(c,{inputs:[video],clips:[{source:0,start:0,end:1000,volume:30}],soundInput:wave,soundTrack:{start:0,end:600,offset:200,volume:60},width:128,height:96,mobile:true});
+ assert.equal(detectBytes(r.bytes),'MP4');assert.ok(Math.abs(r.duration-1)<.15)
+});
+test('soundtrack offset creates silence before imported audio and volume is baked into the result',async()=>{
+ const c=await create(),rms=async volume=>{
+  const r=await exportVideo(c,{inputs:[video],clips:[{source:0,start:0,end:1000,mute:true}],soundInput:wave,soundTrack:{start:0,end:600,offset:200,volume},width:128,height:96,mobile:true});
+  c.FS.writeFile('mix.mp4',r.bytes);c.reset();assert.equal(await c.exec('-v','error','-i','mix.mp4','-vn','-ac','1','-ar','48000','-f','s16le','out.pcm'),0);
+  const bytes=c.FS.readFile('out.pcm'),dv=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+  const amp=(a,b)=>{let sum=0,n=0;for(let i=Math.round(a*48000);i<Math.round(b*48000);i++){const x=dv.getInt16(i*2,true);sum+=x*x;n++}return Math.sqrt(sum/n)};
+  const result={early:amp(.02,.12),middle:amp(.32,.54)};c.FS.unlink('mix.mp4');c.FS.unlink('out.pcm');return result
+ };
+ const quiet=await rms(25),loud=await rms(75);assert.ok(loud.middle>200&&loud.middle>quiet.middle*2);assert.ok(loud.early<loud.middle*.05)
+});

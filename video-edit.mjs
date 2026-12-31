@@ -1,9 +1,66 @@
 import {createCapture} from './capture.js?v=0155';
-import {inspectFile,limits} from './formats.js';
-import {VIDEO_MAX_FILES,VIDEO_MAX_CLIPS,VIDEO_MAX_BYTES,MIN_CLIP,timelineDuration,clipDuration,locateClip,splitClip,trimClip,validateTimeline,outputSize,fitPreview,projectLimit} from './video-timeline.mjs?v=0162';
+import {detectBytes,limits} from './formats.js';
+import {SOUND_MAX_MS,SOUND_TYPES,audioWindow,audioSourceTime} from './video-audio.mjs?v=0163';
+import {VIDEO_MAX_FILES,VIDEO_MAX_CLIPS,VIDEO_MAX_BYTES,MIN_CLIP,timelineDuration,clipDuration,locateClip,splitClip,trimClip,validateTimeline,outputSize,fitPreview,projectLimit} from './video-timeline.mjs?v=0163';
 const $=id=>document.getElementById(id),capture=createCapture($('capture')),video=$('preview'),policy=limits(),MiB=1024**2;
 let sources=[],clips=[],undo=[],redo=[],current=0,selected=0,play=false,raf=0,seekEpoch=0,loading=false,busy=false,worker=null,workerTimer=null,resultURL=null,resultBlob=null,epoch=0;
 const note=t=>$('status').textContent=t;
+const bed=$('sound-preview');let sound=null,bedStarting=false,bedBlocked=false,mix=null;
+const usedBytes=()=>sources.reduce((n,s)=>n+s.file.size,0)+(sound?.file.size||0);
+async function fileType(file){if(!file.size||file.size>VIDEO_MAX_BYTES)throw Error('Файл пуст или больше 60 МиБ.');return detectBytes(new Uint8Array(await file.slice(0,16384).arrayBuffer()))}
+function beginMixer(){
+ if(!mix)try{
+  const Context=window.AudioContext||window.webkitAudioContext;if(!Context)return;
+  const context=new Context(),vg=context.createGain(),bg=context.createGain();
+  context.createMediaElementSource(video).connect(vg).connect(context.destination);
+  context.createMediaElementSource(bed).connect(bg).connect(context.destination);
+  mix={context,vg,bg};
+ }catch{}
+ mix?.context.resume().catch(()=>{});
+}
+function setLevels(){
+ const c=clips[selected],vg=c?.mute?0:(c?.volume??100)/100,bg=(sound?.volume??100)/100;
+ if(mix){video.volume=bed.volume=1;mix.vg.gain.value=vg;mix.bg.gain.value=bg}
+ else{video.volume=vg;bed.volume=bg}
+ video.muted=vg===0;bed.muted=bg===0
+}
+function syncSound(position,playing=false){
+ const t=audioSourceTime(sound,position,timelineDuration(clips));
+ if(t===null||!playing){bed.pause();if(t!==null&&bed.readyState>=1&&Math.abs(bed.currentTime-t/1000)>.03)bed.currentTime=t/1000;return}
+ if(bed.readyState<1)return;
+ if(Math.abs(bed.currentTime-t/1000)>.16)bed.currentTime=t/1000;
+ if(bed.paused&&!bedStarting&&!bedBlocked){bedStarting=true;bed.play().catch(()=>{bedBlocked=true;note('Предпросмотр аудио заблокирован браузером. Экспорт сохранит настройки; попробуйте снова нажать Play.')}).finally(()=>{bedStarting=false;if(!play)bed.pause()})}
+}
+function updateSound(){
+ $('sound-info').hidden=!sound;if(!sound)return;
+ const total=timelineDuration(clips),w=Math.max(0,Math.min(sound.end-sound.start,total-sound.offset));
+ $('sound-name').textContent=sound.file.name+' · '+(sound.duration/1000).toFixed(2)+' с';
+ $('sound-start').max=$('sound-end').max=String(sound.duration/1000);
+ $('sound-start').value=(sound.start/1000).toFixed(2);$('sound-end').value=(sound.end/1000).toFixed(2);$('sound-offset').value=(sound.offset/1000).toFixed(2);
+ $('sound-volume').value=String(sound.volume);$('sound-volume-value').textContent=sound.volume+'%';
+ $('sound-track').style.left=(total?Math.min(100,sound.offset/total*100):0)+'%';$('sound-track').style.width=(total?w/total*100:0)+'%';$('sound-track').textContent='♪ '+sound.file.name
+}
+function removeSound(){bed.pause();bed.removeAttribute('src');bed.load();if(sound)URL.revokeObjectURL(sound.url);sound=null;updateSound();cleanResult();controls()}
+async function addSound(file){
+ if(!file||busy||loading)return;stop();loading=true;controls();const token=epoch;
+ let url;const a=document.createElement('audio');a.preload='metadata';
+ try{
+  if(usedBytes()-(sound?.file.size||0)+file.size>VIDEO_MAX_BYTES)throw Error('Видео и аудио вместе должны быть до 60 МиБ.');
+  const type=await fileType(file);if(!SOUND_TYPES[type])throw Error('Поддерживаются MP3, WAV, M4A и OGG.');
+  url=URL.createObjectURL(file);await readyMeta(a,url);
+  const duration=Math.round(a.duration*1000);if(!Number.isFinite(duration)||duration<100||duration>SOUND_MAX_MS+50)throw Error('Дорожка должна быть до 180 секунд.');
+  if(token!==epoch){URL.revokeObjectURL(url);return}if(sound)URL.revokeObjectURL(sound.url);
+  sound={file,url,duration,start:0,end:duration,offset:0,volume:100};url=null;
+  bed.src=sound.url;bed.load();cleanResult();updateSound();setLevels();note('Звуковая дорожка добавлена.')
+ }catch(e){if(url)URL.revokeObjectURL(url);if(token===epoch)note(e.message)}finally{a.removeAttribute('src');a.load();if(token===epoch){loading=false;$('sound-file').value='';controls()}}
+}
+function soundApply(){
+ if(!sound)return;stop();const candidate={...sound,start:Math.round(Number($('sound-start').value)*1000),end:Math.round(Number($('sound-end').value)*1000),offset:Math.round(Number($('sound-offset').value)*1000),volume:Number($('sound-volume').value)};
+ try{audioWindow(candidate,sound.duration,timelineDuration(clips));sound=candidate;cleanResult();updateSound();setLevels();syncSound(current);note('Настройки звуковой дорожки обновлены.')}catch(e){note(e.message)}
+}
+$('add-sound').onclick=()=>$('sound-file').click();$('sound-file').onchange=e=>addSound(e.target.files[0]);$('sound-apply').onclick=soundApply;$('sound-remove').onclick=()=>{stop();removeSound();note('Аудио удалено.')};
+$('sound-volume').oninput=()=>{$('sound-volume-value').textContent=$('sound-volume').value+'%'};$('sound-volume').onchange=soundApply;
+
 const screen=video.parentElement;
 function fitVideo(){
  const box=screen.getBoundingClientRect(),fit=fitPreview(video.videoWidth,video.videoHeight,box.width,box.height);
@@ -17,20 +74,20 @@ const fmt=t=>String(Math.floor(t/60000)).padStart(2,'0')+':'+(t/1000%60).toFixed
 const offset=i=>timelineDuration(clips.slice(0,i));
 const dims=()=>{const s=sources[clips[0]?.source];return s?outputSize(s.width,s.height,Number($('resolution').value)):null};
 function cleanResult(){if(resultURL)URL.revokeObjectURL(resultURL);resultURL=resultBlob=null;$('result').hidden=true;$('download').removeAttribute('href')}
-function stop(){play=false;seekEpoch++;cancelAnimationFrame(raf);raf=0;video.pause();$('play').textContent='▶';$('play').setAttribute('aria-label','Воспроизвести')}
+function stop(){play=false;seekEpoch++;cancelAnimationFrame(raf);raf=0;video.pause();bed.pause();$('play').textContent='▶';$('play').setAttribute('aria-label','Воспроизвести')}
 function syncTime(){const total=timelineDuration(clips);$('scrub').max=String(total);$('scrub').value=String(Math.min(current,total));$('clock').textContent=fmt(current)+' / '+fmt(total)}
 function setSelected(i){
  selected=Math.max(0,Math.min(i,clips.length-1));const c=clips[selected];$('clip-options').hidden=!c;
  for(const [i,b] of [...$('timeline').children].entries())b.setAttribute('aria-pressed',String(i===selected));
- if(c){const s=sources[c.source];$('clip-name').textContent='Фрагмент '+(selected+1)+' · '+s.file.name;$('start').value=(c.start/1000).toFixed(2);$('end').value=(c.end/1000).toFixed(2);$('start').max=$('end').max=String(s.duration/1000);$('mute').checked=!!c.mute}
- controls()
+ if(c){const s=sources[c.source];$('clip-name').textContent='Фрагмент '+(selected+1)+' · '+s.file.name;$('start').value=(c.start/1000).toFixed(2);$('end').value=(c.end/1000).toFixed(2);$('start').max=$('end').max=String(s.duration/1000);$('mute').checked=!!c.mute;$('clip-volume').value=String(c.volume??100);$('clip-volume-value').textContent=(c.volume??100)+'%'}
+ setLevels();controls()
 }
 function controls(){
  const total=timelineDuration(clips),locked=loading||busy,c=clips[selected];
  $('open').disabled=locked;$('video-file').disabled=locked;$('clear').disabled=locked;$('add').disabled=locked||sources.length>=VIDEO_MAX_FILES||clips.length>=VIDEO_MAX_CLIPS;
  for(const id of ['play','scrub','split','remove','left','right','start','end','trim','start-here','end-here','mute'])$(id).disabled=locked||!c;
  $('left').disabled||=selected===0;$('right').disabled||=selected===clips.length-1;$('split').disabled||=clips.length>=VIDEO_MAX_CLIPS;
- $('undo').disabled=locked||!undo.length;$('redo').disabled=locked||!redo.length;$('export').disabled=locked||!clips.length||total>projectLimit(policy.mobile);$('cancel').hidden=!busy;$('resolution').disabled=locked;
+ $('undo').disabled=locked||!undo.length;$('redo').disabled=locked||!redo.length;$('export').disabled=locked||!clips.length||total>projectLimit(policy.mobile);$('cancel').hidden=!busy;$('resolution').disabled=locked;$('sound-file').disabled=locked;$('add-sound').disabled=locked||!clips.length;for(const id of ['sound-start','sound-end','sound-offset','sound-volume','sound-apply','sound-remove'])$(id).disabled=locked||!sound;$('clip-volume').disabled=locked||!c;
  for(const b of $('timeline').children)b.disabled=locked;
  const size=dims();$('export-details').textContent=size?'MP4 · '+size.width+' × '+size.height+' · 30 FPS · '+fmt(total)+' · SDR, перекодирование'+(total>projectLimit(policy.mobile)?' · сократите до '+projectLimit(policy.mobile)/1000+' с':''):'Добавьте видео для монтажа.';
  $('project-info').textContent=clips.length+' фрагм. · '+fmt(total)
@@ -43,7 +100,7 @@ function render(){
   const title=document.createElement('strong');title.textContent=(i+1)+'. '+sources[c.source].file.name;const info=document.createElement('span');info.textContent=(clipDuration(c)/1000).toFixed(2)+' с'+(c.mute?' · без звука':'');b.append(title,info);b.onclick=()=>{stop();setSelected(i);seek(offset(i))};track.append(b)
  }
  const show=sources.length>0;$('video-open').hidden=show;$('workspace').hidden=!show;document.body.classList.toggle('editing-video',show);
- current=Math.max(0,Math.min(current,total));syncTime();setSelected(selected)
+ current=Math.max(0,Math.min(current,total));syncTime();setSelected(selected);updateSound()
 }
 function commit(next,i=selected,t=offset(i)){
  if(!next)return false;stop();undo.push(clips);if(undo.length>50)undo.shift();redo=[];clips=next;cleanResult();current=Math.min(t,timelineDuration(clips));selected=i;render();seek(current);return true
@@ -73,11 +130,11 @@ async function inspect(file,type){
 }
 async function add(files){
  if(loading||busy||!files.length)return;loading=true;stop();controls();
- const token=epoch,added=[],errors=[];let total=sources.reduce((n,s)=>n+s.file.size,0);
+ const token=epoch,added=[],errors=[];let total=usedBytes();
  for(const file of files){
   if(sources.length+added.length>=VIDEO_MAX_FILES||clips.length+added.length>=VIDEO_MAX_CLIPS){errors.push('Достигнут предел файлов.');break}
-  if(total+file.size>VIDEO_MAX_BYTES){errors.push('Суммарно не больше 30 МиБ.');continue}
-  try{const type=await inspectFile(file);if(!['MP4','WebM'].includes(type))throw Error('Выберите MP4/MOV или WebM.');note('Открываем '+file.name+'…');const s=await inspect(file,type);if(token!==epoch){URL.revokeObjectURL(s.url);if(s.thumb)URL.revokeObjectURL(s.thumb);return}added.push(s);total+=file.size}catch(e){errors.push(file.name+': '+e.message)}
+  if(total+file.size>VIDEO_MAX_BYTES){errors.push('Суммарно не больше 60 МиБ.');continue}
+  try{const type=await fileType(file);if(!['MP4','WebM'].includes(type))throw Error('Выберите MP4/MOV или WebM.');note('Открываем '+file.name+'…');const s=await inspect(file,type);if(token!==epoch){URL.revokeObjectURL(s.url);if(s.thumb)URL.revokeObjectURL(s.thumb);return}added.push(s);total+=file.size}catch(e){errors.push(file.name+': '+e.message)}
  }
  if(token!==epoch)return;
  if(added.length){if(!sources.length)await capture.play(added);if(token!==epoch){added.forEach(s=>{URL.revokeObjectURL(s.url);if(s.thumb)URL.revokeObjectURL(s.thumb)});return}
@@ -89,12 +146,12 @@ async function add(files){
 async function seek(time,continuePlay=false){
  if(!clips.length){video.removeAttribute('src');video.load();current=0;syncTime();return}
  const p=locateClip(clips,time),c=clips[p.index],s=sources[c.source],id=++seekEpoch;
- cancelAnimationFrame(raf);raf=0;video.pause();current=Math.min(timelineDuration(clips),Math.max(0,time));setSelected(p.index);syncTime();
+ cancelAnimationFrame(raf);raf=0;video.pause();bed.pause();current=Math.min(timelineDuration(clips),Math.max(0,time));setSelected(p.index);syncTime();
  try{
   await readyMeta(video,s.url);
   if(seekEpoch!==id)return;
-  fitVideo();video.muted=!!c.mute;video.currentTime=Math.max(0,Math.min(video.duration-.001,p.sourceTime/1000));
-  if(continuePlay&&play){await video.play();if(id===seekEpoch&&play)raf=requestAnimationFrame(tick)}
+  fitVideo();setLevels();video.currentTime=Math.max(0,Math.min(video.duration-.001,p.sourceTime/1000));
+  if(continuePlay&&play){await video.play();if(id===seekEpoch&&play){syncSound(current,true);raf=requestAnimationFrame(tick)}}else syncSound(current,false)
  }catch(e){if(id===seekEpoch){stop();note(e.message||'Не удалось воспроизвести видео.')}}
 }
 function tick(){
@@ -102,9 +159,9 @@ function tick(){
  const c=clips[selected];if(!c){stop();return}
  const t=video.currentTime*1000;
  if(t>=c.end-8||video.ended){const target=offset(selected)+clipDuration(c);if(selected===clips.length-1){current=timelineDuration(clips);stop();syncTime()}else seek(target,true);return}
- current=offset(selected)+Math.max(0,Math.min(clipDuration(c),t-c.start));syncTime();raf=requestAnimationFrame(tick)
+ current=offset(selected)+Math.max(0,Math.min(clipDuration(c),t-c.start));syncTime();syncSound(current,true);raf=requestAnimationFrame(tick)
 }
-$('play').onclick=()=>{if(play){stop();return}if(!clips.length)return;play=true;$('play').textContent='❚❚';$('play').setAttribute('aria-label','Пауза');seek(current>=timelineDuration(clips)-1?0:current,true)};
+$('play').onclick=()=>{if(play){stop();return}if(!clips.length)return;beginMixer();bedBlocked=false;play=true;$('play').textContent='❚❚';$('play').setAttribute('aria-label','Пауза');seek(current>=timelineDuration(clips)-1?0:current,true)};
 $('scrub').oninput=()=>{stop();seek(Number($('scrub').value))};
 $('split').onclick=()=>{const next=splitClip(clips,current);if(!next){note('Поставьте указатель внутри фрагмента, не ближе 0.15 с к краю.');return}const i=locateClip(next,current).index;commit(next,i,current)};
 $('remove').onclick=()=>{const next=clips.filter((_,i)=>i!==selected);commit(next,Math.min(selected,Math.max(0,next.length-1)),offset(selected))};
@@ -114,6 +171,7 @@ function trim(start,end){const c=clips[selected];if(!c)return;const next=trimCli
 $('trim').onclick=()=>trim(Number($('start').value)*1000,Number($('end').value)*1000);
 $('start-here').onclick=()=>{const p=locateClip(clips,current);if(p?.index===selected)trim(p.sourceTime,clips[selected].end)};
 $('end-here').onclick=()=>{const p=locateClip(clips,current);if(p?.index===selected)trim(clips[selected].start,p.sourceTime)};
+$('clip-volume').oninput=()=>{$('clip-volume-value').textContent=$('clip-volume').value+'%'};$('clip-volume').onchange=()=>commit(clips.map((c,i)=>i===selected?{...c,volume:Number($('clip-volume').value)}:c),selected,current);
 $('mute').onchange=()=>commit(clips.map((c,i)=>i===selected?{...c,mute:$('mute').checked}:c),selected,current);
 $('undo').onclick=()=>restore(undo,redo);$('redo').onclick=()=>restore(redo,undo);
 function stopWorker(){worker?.terminate();worker=null;clearTimeout(workerTimer);workerTimer=null;busy=false;controls()}
@@ -124,15 +182,15 @@ $('export').onclick=()=>{
  busy=true;controls();note('Подготовка локального кодека…');
  // Do not load sources no longer referenced by the timeline.
  const used=[...new Set(clips.map(c=>c.source))],files=used.map(i=>sources[i].file),segments=clips.map(c=>({...c,source:used.indexOf(c.source)}));
- const w=new Worker(new URL('./video-edit-worker.mjs?v=0161',import.meta.url),{type:'module'});worker=w;
+ const w=new Worker(new URL('./video-edit-worker.mjs?v=0163',import.meta.url),{type:'module'});worker=w;
  workerTimer=setTimeout(()=>{if(worker===w){stopWorker();note('Экспорт превысил 120 секунд. Попробуйте более короткий ролик.')}},120000);
  w.onerror=()=>{if(worker===w){stopWorker();note('Не удалось запустить локальный кодек.')}};
  w.onmessage=({data})=>{if(worker!==w)return;if(data.progress){note(data.progress);return}stopWorker();if(data.error){note(data.error);return}const r=data.result;resultBlob=new Blob([r.bytes],{type:'video/mp4'});resultURL=URL.createObjectURL(resultBlob);$('download').href=resultURL;$('result-info').textContent=r.width+' × '+r.height+' · '+r.duration.toFixed(2)+' с · '+(resultBlob.size/MiB).toFixed(2)+' МиБ';try{$('share').hidden=!navigator.canShare?.({files:[new File([resultBlob],'zerotrace-edit.mp4',{type:'video/mp4'})]})}catch{$('share').hidden=true}$('result').hidden=false;note('MP4 готов. Исходные видео не изменены.');$('result').scrollIntoView({block:'nearest'})};
- w.postMessage({files,clips:segments,mobile:policy.mobile,...size})
+ w.postMessage({files,clips:segments,mobile:policy.mobile,...size,soundFile:sound?.file||null,soundTrack:sound?{start:sound.start,end:sound.end,offset:sound.offset,volume:sound.volume}:null})
 };
 $('cancel').onclick=()=>{stopWorker();note('Экспорт отменён. Монтаж сохранён.')};
 $('share').onclick=async()=>{if(resultBlob)try{await navigator.share({files:[new File([resultBlob],'zerotrace-edit.mp4',{type:'video/mp4'})]})}catch(e){if(e.name!=='AbortError')note('Используйте кнопку «Скачать MP4».')}};
-function reset(){epoch++;stop();stopWorker();video.removeAttribute('src');video.load();sources.forEach(s=>{URL.revokeObjectURL(s.url);if(s.thumb)URL.revokeObjectURL(s.thumb)});sources=[];clips=[];undo=[];redo=[];current=selected=0;loading=false;cleanResult();capture.show([]);$('resolution').value='1080';render();note('MP4, MOV, WebM · до 4 файлов · 30 МиБ суммарно')}
+function reset(){epoch++;stop();stopWorker();video.removeAttribute('src');video.load();sources.forEach(s=>{URL.revokeObjectURL(s.url);if(s.thumb)URL.revokeObjectURL(s.thumb)});sources=[];clips=[];undo=[];redo=[];removeSound();current=selected=0;loading=false;cleanResult();capture.show([]);$('resolution').value='1080';render();note('MP4, MOV, WebM · до 4 файлов · 60 МиБ суммарно')}
 $('clear').onclick=reset;$('open').onclick=$('add').onclick=()=>{if(!loading&&!busy)$('video-file').click()};$('video-file').onchange=e=>add([...e.target.files]);
 $('pick').onkeydown=e=>{if((e.key==='Enter'||e.key===' ')&&!loading&&!busy){e.preventDefault();$('video-file').click()}};
 $('pick').ondragover=e=>{e.preventDefault();$('pick').classList.add('over')};$('pick').ondragleave=()=>$('pick').classList.remove('over');$('pick').ondrop=e=>{e.preventDefault();$('pick').classList.remove('over');add([...e.dataTransfer.files])};

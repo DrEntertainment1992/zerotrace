@@ -1,7 +1,7 @@
 import {gunzipSync} from './vendor/fflate/fflate.mjs';
 import createFFmpegCore from './vendor/ffmpeg/ffmpeg-core.mjs';
-import {exportVideo} from './video-export.mjs?v=0161';
-import {VIDEO_MAX_FILES,VIDEO_MAX_BYTES} from './video-timeline.mjs?v=0161';
+import {exportVideo} from './video-export.mjs?v=0163';
+import {VIDEO_MAX_FILES,VIDEO_MAX_BYTES} from './video-timeline.mjs?v=0163';
 const parts=[4194304,4194304,3809839],packedLength=12198447,rawLength=34716119;
 const packedHash='e7599c76f57f8f000cc8666a9e930f22f49b27fd458017e2a913eb37e13705a5',rawHash='835a6df221f059011db44c2d3a77bdfc3028518e505e9deb05c380ccc6fd5996';
 const hash=async b=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',b)),x=>x.toString(16).padStart(2,'0')).join('');
@@ -16,8 +16,8 @@ async function load(){
  try{return await createFFmpegCore({mainScriptUrlOrBlob:import.meta.url+'#'+btoa(JSON.stringify({wasmURL:url}))})}finally{URL.revokeObjectURL(url)}
 }
 self.onmessage=async({data})=>{try{
- const {files,clips,mobile,width,height}=data;
- if(!Array.isArray(files)||files.length<1||files.length>VIDEO_MAX_FILES||files.reduce((n,f)=>n+f.size,0)>VIDEO_MAX_BYTES)throw Error('До 4 исходных видео суммарно 30 МиБ.');
- const core=await load(),inputs=[];for(const f of files)inputs.push(await f.arrayBuffer());
- const result=await exportVideo(core,{inputs,clips,mobile,width,height},progress);self.postMessage({result},[result.bytes.buffer])
+ const {files,clips,mobile,width,height,soundFile,soundTrack}=data;
+ if(!Array.isArray(files)||files.length<1||files.length>VIDEO_MAX_FILES||files.reduce((n,f)=>n+f.size,soundFile?.size||0)>VIDEO_MAX_BYTES)throw Error('До 4 исходных видео и одной звуковой дорожки суммарно 60 МиБ.');
+ const core=await load();
+ const result=await exportVideo(core,{inputs:files,clips,mobile,width,height,soundInput:soundFile,soundTrack},progress);self.postMessage({result},[result.bytes.buffer])
  }catch(e){self.postMessage({error:e.message||String(e)})}};

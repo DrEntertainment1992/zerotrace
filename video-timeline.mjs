@@ -1,5 +1,5 @@
 // Timeline coordinates in milliseconds; only numbers (no command strings).
-export const VIDEO_MAX_FILES=4,VIDEO_MAX_CLIPS=12,VIDEO_MAX_BYTES=30*1024**2,MIN_CLIP=150;
+export const VIDEO_MAX_FILES=4,VIDEO_MAX_CLIPS=12,VIDEO_MAX_BYTES=60*1024**2,MIN_CLIP=150;
 export const projectLimit=mobile=>mobile?30000:60000;
 export const clipDuration=c=>c.end-c.start;
 export const timelineDuration=clips=>clips.reduce((n,c)=>n+clipDuration(c),0);
