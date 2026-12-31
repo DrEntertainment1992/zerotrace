@@ -1,0 +1,24 @@
+.merge-studio{width:min(100%,560px)}
+.merge-studio .stage{height:210px}
+.merge-count{display:flex;align-items:center;justify-content:space-between;font-size:13px;font-weight:600;color:#527191;margin:12px 0 4px}
+.merge-count button{min-height:44px;padding:8px 12px}
+.merge-list{padding:0;margin:6px 0 0;list-style:none;background:#fff9;border:1px solid #aac5e06b;border-radius:16px;text-align:left}
+.merge-row{display:flex;gap:8px;align-items:center;min-height:64px;padding:8px;border-bottom:1px solid #abc8e047}
+.merge-row:last-child{border-bottom:0}
+.merge-number{flex:none;color:#527191;font-size:12px;min-width:20px;text-align:center}
+.merge-label{min-width:0;flex:1}
+.merge-label strong{display:block;font-size:14px;overflow-wrap:anywhere;line-height:1.3}
+.merge-label small{font-size:12px;color:#60748d}
+.merge-moves{display:flex;flex:none;gap:4px}
+.merge-moves button{width:44px;height:44px;padding:0;border:1px solid #aac5e080;background:#eef7ff;border-radius:9px;color:#326ba8;font-size:20px}
+.merge-moves button:disabled{opacity:.35}
+.merge-moves button.remove{color:#98515a;background:#fff8}
+.merge-name{display:flex;align-items:center;gap:8px;margin:17px 0 12px;text-align:left;font-size:13px;color:#527191}
+.merge-name input{flex:1;min-width:0;border:1px solid #aac5e080;background:#fff9;border-radius:10px;padding:10px;font-size:16px}
+.merge-status{color:var(--muted);font-size:13px;overflow-wrap:anywhere;min-height:20px;margin:12px 0}
+.merge-status.error{color:#982d35}
+.merge-result{border:1px solid #b5cbe2;background:#fff9;border-radius:16px;padding:16px;margin:14px 0;display:grid;gap:8px;text-align:center}
+.merge-result strong{overflow-wrap:anywhere}
+.merge-result p{margin:0 0 4px}
+#order-hint{margin:8px 0 12px}
+@media(max-width:400px){.merge-row{gap:4px;padding:6px}.merge-number{min-width:16px}.merge-moves{gap:2px}.merge-studio .stage{height:185px}.merge-name{gap:5px}}

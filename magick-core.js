@@ -1,6 +1,6 @@
 // Preservation-first native codec pipeline. No Canvas conversion of raster
 // input; the compressed bytes go straight to ImageMagick's local decoder.
-import {initializeImageMagick,ImageMagick,Magick,MagickReadSettings,MagickFormat,MagickColors,Gravity,AlphaAction,Density,DensityUnit,ColorSpace,ColorType,ResourceLimits} from './vendor/magick/index.js';
+import {initializeImageMagick,ImageMagick,Magick,MagickReadSettings,MagickFormat,MagickColors,Gravity,AlphaAction,Density,DensityUnit,CompressionMethod,ColorSpace,ColorType,ResourceLimits} from './vendor/magick/index.js';
 import {planSize,limits,MiB,MAX_RESULTS,imageInfo,icoFromPng} from './formats.js';
 const MAP={JPEG:'JPEG',PNG:'PNG',WebP:'WEBP',TIFF:'TIFF',ICO:'ICO',AVIF:'AVIF',HEIC:'HEIC',GIF:'GIF',BMP:'BMP',PDF:'PDF'};
 const MIME={JPEG:'image/jpeg',PNG:'image/png',WebP:'image/webp',TIFF:'image/tiff',ICO:'image/x-icon',AVIF:'image/avif',PDF:'application/pdf'};
@@ -138,6 +138,7 @@ export function convertMagick(input,type,target,options={},policy=limits()){
   }
   if(target==='JPEG'&&im.hasAlpha){im.backgroundColor=MagickColors.White;im.alpha(AlphaAction.Remove)}
   im.quality=Math.max(1,Math.min(100,Math.round((Number(options.quality)||.9)*100)));
+  if(target==='PDF'&&options.losslessPDF)im.setCompression(CompressionMethod.Zip);
   let width=im.width,height=im.height,bytes;
   if(target==='ICO'){
    const size=Number(options.icon)||256;if(![32,64,128,256].includes(size))throw Error('Неподдерживаемый размер ICO');

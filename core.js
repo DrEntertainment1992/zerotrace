@@ -91,7 +91,7 @@ async function svgRaster(file,options,policy,signal){
 }
 function inspectPDF(input,allowConvert,signal){
  abortCheck(signal);return new Promise((ok,fail)=>{
- const w=new Worker(new URL('./pdf-color-worker.js',import.meta.url),{type:'module'});let done=false;
+ const w=new Worker(new URL('./pdf-color-worker.js?v=013',import.meta.url),{type:'module'});let done=false;
  const finish=(error,result)=>{if(done)return;done=true;clearTimeout(timer);signal?.removeEventListener('abort',cancel);w.terminate();error?fail(error):ok(result)};
  const cancel=()=>finish(new DOMException('Отменено','AbortError'));
  const timer=setTimeout(()=>finish(Error('Анализ ICC-профиля PDF превышает лимит времени.')),30000);

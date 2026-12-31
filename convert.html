@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="studio.css?v=009">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="capture.css?v=009">
-<link rel="stylesheet" href="archive.css?v=010">
+<link rel="stylesheet" href="archive.css?v=013">
 </head><body class="converter-page"><svg xmlns="http://www.w3.org/2000/svg" class="svg-defs" aria-hidden="true"><defs>
 <symbol id="logo" viewBox="0 0 32 32"><path d="M22 4H12L3 16l9 12h10l7-9H17l-5 5-6-8 7-9h9l-7 9h11z" fill="currentColor"/></symbol>
 <symbol id="chevron" viewBox="0 0 24 24"><path d="m8 10 4 4 4-4"/></symbol>
@@ -19,7 +19,7 @@
 </defs></svg>
 <header><a href="./" class="logo"><svg><use href="#logo"/></svg><span>zerotrace<span class="dot">.</span></span></a><a href="privacy.html" class="live">Приватность</a></header>
 <main><section class="studio" aria-label="Конвертер файлов">
-<nav class="tool-tabs" aria-label="Инструменты"><a href="convert.html?v=012" aria-current="page">Конвертер</a><a href="archive.html?v=012">Архивы</a><a href="cad.html?v=01214">CAD</a></nav>
+<nav class="tool-tabs" aria-label="Инструменты"><a href="convert.html?v=013" aria-current="page">Конвертер</a><a href="merge.html?v=013">Объединить</a><a href="archive.html?v=013">Архивы</a><a href="cad.html?v=01214">CAD</a></nav>
 <div class="studio-heading"><h1>Конвертер файлов</h1><p>Обработка на вашем устройстве</p></div>
 <label id="drop" class="drop" tabindex="0" role="button" aria-label="Выбрать файлы"><div class="stage" id="stage" aria-hidden="true">
 <div class="halo"></div>
@@ -45,5 +45,5 @@
 <div class="more-info"><details><summary>Как сохраняются DPI и цвет</summary><p class="notice">Без загрузки файлов на сервер, регистрации и ИИ. Используем библиотеки, размещённые на этом же сайте. Изображения, PDF, таблицы, документы и медиа обрабатываются локально.</p><p class="notice">Приоритет — сохранение DPI и встроенного ICC-профиля. Если формат не позволяет сохранить их, файл не выдаётся. Для PDF выбирается DPI растра. Единый совместимый sRGB ICC сохраняется побайтно; при отсутствии ICC встраивается стандартный sRGB. Для несовместимых профилей требуется явное разрешение растеризации в sRGB. Изменение размера в пикселях при сохранённом DPI меняет физический размер печати.</p><p class="notice">Таблицы CSV / TSV / JSON / XLSX: только значения. Форматирование, графики и формулы не переносятся; сохранённые результаты формул используются, если доступны. ZIP: извлечение и упаковка выбранных файлов без изменения байтов.</p><p class="notice">Документы DOCX / TXT / HTML: перенос текста, заголовков и таблиц без точного оформления и изображений. PDF → TXT: текстовый слой, без OCR.</p><p class="notice">Аудио MP3 / WAV / OGG / M4A; видео MP4 / WebM / GIF. Первый запуск медиа загружает ~12 МБ локального кодека. Аудио до 3 минут, видео до 60 с (30 с на телефоне), GIF до 10 с. Перекодирование может менять качество; GIF ограничен 640 px / 12 FPS без звука.</p></details><details><summary>Форматы и ограничения</summary><p>PDF → PNG / JPEG / TIFF с выбранной плотностью. Растровые изображения: JPEG, PNG, GIF, WebP, BMP, AVIF, TIFF, ICO, HEIC/HEIF (в пределах поддерживаемых кодеком вариантов). GIF и TIFF: первый кадр/страница. SVG → PNG, JPEG, TIFF, PDF; только безопасные локальные векторные элементы. Не все пары форматов совместимы с исходными метаданными. Таблицы: UTF-8 CSV/TSV, JSON-массив строк или объектов, XLSX (до 20 листов, 250 000 ячеек; листы экспортируются отдельно). ZIP: до 60 МБ после распаковки, до 100 файлов, без паролей и ZIP64. Документы — текст и базовая структура, UTF-8. Видео — до 1080p и 60 FPS, без HDR/10-битного видео; неподдерживаемые файлы отклоняются.</p><p id="limits"></p><p>Нет IndexedDB, localStorage, аналитики или истории файлов. Для возвращения памяти нажмите «Очистить» или закройте вкладку. В браузере могут сохраняться обычные статические файлы самого сайта.</p></details>
 </div>
 </section></main>
-<footer><span><svg><use href="#lock"/></svg> Файлы остаются на устройстве</span><span class="foot-links"><a href="tests/selftest.html?v=007">Самопроверка</a><a href="licenses.html">Лицензии</a><span>v0.12</span></span></footer>
-<script type="module" src="app.js?v=009"></script></body></html>
+<footer><span><svg><use href="#lock"/></svg> Файлы остаются на устройстве</span><span class="foot-links"><a href="tests/selftest.html?v=007">Самопроверка</a><a href="licenses.html">Лицензии</a><span>v0.13</span></span></footer>
+<script type="module" src="app.js?v=013"></script></body></html>

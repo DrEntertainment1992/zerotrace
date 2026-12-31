@@ -23,3 +23,7 @@
 /* One-shot archive capture pulse; no idle animation or additional dependencies. */
 .archive-pulse{pointer-events:none;position:absolute;left:50%;top:63%;width:168px;height:85px;border:2px solid #8cc7f6;border-radius:26px;opacity:0;box-shadow:0 0 18px #adddff75;z-index:-1;transform:translate(-50%,-50%)}
 @media(prefers-reduced-motion:reduce){.archive-pulse{display:none}}
+
+/* Four primary tools, equal touch targets without horizontal page overflow. */
+.tool-tabs,.cad-tabs{width:min(100%,470px);gap:3px}.tool-tabs a{min-width:0;flex:1 1 auto;padding:10px 7px;white-space:nowrap}
+@media(max-width:540px){.tool-tabs,.cad-tabs{gap:2px;padding:3px;font-size:clamp(11px,3.3vw,14px)}.tool-tabs a{padding:10px 4px;line-height:20px}}

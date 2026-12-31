@@ -40,13 +40,36 @@ async function boundedInflate(data){
  finally{try{await r.cancel()}catch{}}
  const b=new Uint8Array(size);let pos=0;for(const c of chunks){b.set(c,pos);pos+=c.length;}return b;
 }
+// Bounded PDF ASCII85 decoder for native ImageMagick ICC streams.
+export function decodeASCII85(input){
+ if(input.length>MAX_PROFILE)throw Error('ICC-профиль PDF превышает предел');
+ const output=new Uint8Array(Math.min(MAX_PROFILE,input.length*4));let written=0,group=[],ended=false,p=0;
+ const ws=c=>c===0||c===9||c===10||c===12||c===13||c===32;
+ while(p<input.length&&ws(input[p]))p++;
+ if(input[p]===60&&input[p+1]===126)p+=2;
+ function emit(n,count){if(!Number.isSafeInteger(n)||n>0xffffffff||written+count>output.length)throw Error('Повреждён ASCII85 ICC');for(let i=0;i<count;i++)output[written++]=Math.floor(n/256**(3-i))&255}
+ function flush(count){let n=0;for(let i=0;i<5;i++)n=n*85+(group[i]??84);emit(n,count);group=[]}
+ for(;p<input.length;p++){
+  const c=input[p];if(ws(c))continue;
+  if(c===126&&input[p+1]===62){if(group.length===1)throw Error('Повреждён ASCII85 ICC');if(group.length)flush(group.length-1);ended=true;p+=2;break}
+  if(c===122&&group.length===0){emit(0,4);continue}
+  if(c<33||c>117)throw Error('Повреждён ASCII85 ICC');
+  group.push(c-33);if(group.length===5)flush(4);
+ }
+ if(!ended)throw Error('Незавершённый ASCII85 ICC');for(;p<input.length;p++)if(!ws(input[p]))throw Error('Лишние данные ASCII85 ICC');
+ return output.slice(0,written);
+}
 async function readProfile(stream,ctx){
  if(!(stream instanceof PDFRawStream))throw Error('Не удалось прочитать ICC-профиль PDF');
  const data=stream.getContents();if(!data.length||data.length>MAX_PROFILE)throw Error('ICC-профиль PDF превышает предел');
  let filter=ctx.lookup(stream.dict.get(name('Filter'))),filters=filter instanceof PDFArray?Array.from({length:filter.size()},(_,i)=>ctx.lookup(filter.get(i))):filter?[filter]:[];
  if(!filters.length)return new Uint8Array(data);
- if(filters.length===1&&['/FlateDecode','/Fl'].includes(filters[0]?.toString()))return boundedInflate(data);
- throw Error('Способ сжатия ICC-профиля PDF не поддерживается.');
+ let decoded=new Uint8Array(data);
+ const kinds=filters.map(f=>f?.toString());
+ if(kinds.length>2||kinds.some(f=>!['/ASCII85Decode','/A85','/FlateDecode','/Fl'].includes(f)))throw Error('Способ сжатия ICC-профиля PDF не поддерживается.');
+ for(const f of kinds)decoded=['/ASCII85Decode','/A85'].includes(f)?decodeASCII85(decoded):await boundedInflate(decoded);
+ if(!decoded.length)throw Error('Пустой ICC-профиль PDF');
+ return decoded;
 }
 export async function inspectPDFColor(input,allowConvert=false){
  const pdf=await PDFDocument.load(input,{updateMetadata:false,throwOnInvalidObject:true});

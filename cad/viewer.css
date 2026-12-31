@@ -1,5 +1,5 @@
 .cad-studio{width:min(100%,1080px)}
-.cad-tabs{width:min(100%,345px)}
+.cad-tabs{width:min(100%,470px)}
 .cad-idle{height:196px;display:grid;place-items:center;perspective:700px}
 .cad-blueprint{width:156px;height:135px;border-radius:20px;transform:rotate(-7deg) rotateY(-12deg);background:linear-gradient(145deg,#fff9,#c4e7fc9e 34%,#51afed76 71%,#a7d8f6c2);border:1px solid #fff9;box-shadow:0 20px 35px #126eb128,inset 0 1px 5px white;display:flex;flex-direction:column;justify-content:center;align-items:center;color:#367fc0}
 .cad-blueprint svg{width:112px;height:80px}.cad-blueprint span{font-size:13px;font-weight:650;letter-spacing:.13em}

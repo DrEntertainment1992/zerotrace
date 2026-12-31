@@ -1,0 +1,31 @@
+<!doctype html><html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob: data:; worker-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>ZeroTrace — Объединение PDF и изображений</title><meta name="description" content="Объедините PDF и фотографии в один PDF локально, в нужном порядке.">
+<link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="stylesheet" href="studio.css?v=009"><link rel="stylesheet" href="capture.css?v=009"><link rel="stylesheet" href="archive.css?v=013"><link rel="stylesheet" href="merge.css?v=013">
+</head><body><svg xmlns="http://www.w3.org/2000/svg" class="svg-defs" aria-hidden="true"><defs>
+<symbol id="logo" viewBox="0 0 32 32"><path d="M22 4H12L3 16l9 12h10l7-9H17l-5 5-6-8 7-9h9l-7 9h11z" fill="currentColor"/></symbol>
+<symbol id="lock" viewBox="0 0 24 24"><rect x="6" y="11" width="12" height="10" rx="3"/><path d="M9 11V7a3 3 0 1 1 6 0v4"/></symbol>
+</defs></svg>
+<header><a href="./" class="logo"><svg><use href="#logo"/></svg><span>zerotrace<span class="dot">.</span></span></a><a href="privacy.html" class="live">Приватность</a></header>
+<main><section class="studio merge-studio">
+<nav class="tool-tabs" aria-label="Инструменты"><a href="convert.html?v=013">Конвертер</a><a href="merge.html?v=013" aria-current="page">Объединить</a><a href="archive.html?v=013">Архивы</a><a href="cad.html?v=01214">CAD</a></nav>
+<div class="studio-heading"><h1>Объединить файлы</h1><p>PDF и фотографии в одном документе</p></div>
+<label id="pick" for="files" class="drop" role="button" tabindex="0" aria-label="Добавить файлы">
+<div id="stage" class="stage capture-stage" aria-hidden="true"><div class="capture" id="capture"><div class="capture-floor"></div><div class="capture-ring"></div><div class="capture-ring second"></div><div class="capture-tray"><i></i><i></i><i></i></div><div class="capture-plus"><svg viewBox="0 0 48 48"><path d="M24 12v24m-12-12h24"/></svg></div><div class="capture-stack"></div><div class="capture-fx"></div></div></div>
+<span class="choose-label">+ Добавить файлы</span><span class="choose-hint">PDF · JPEG · PNG · TIFF · HEIC · AVIF · BMP</span></label>
+<input id="files" type="file" multiple hidden>
+<div id="queue-info" class="merge-count" hidden><span id="queue-total"></span><button class="secondary" id="clear">Очистить</button></div>
+<ol id="queue" class="merge-list" aria-label="Порядок файлов" hidden></ol>
+<p id="order-hint" class="hint" hidden>Стрелки меняют порядок файлов. Страницы каждого PDF остаются в исходном порядке.</p>
+<div class="merge-name" id="name-row" hidden><label for="output-name">Название PDF</label><input id="output-name" type="text" value="merged" maxlength="100" autocomplete="off" spellcheck="false"><span>.pdf</span></div>
+<button class="submit" id="run" disabled>Объединить в PDF</button>
+<progress id="progress" max="1" value="0" hidden aria-label="Прогресс объединения"></progress>
+<p id="status" role="status" aria-live="polite" class="merge-status">Выберите минимум два файла. Обработка локально.</p>
+<button id="cancel" class="secondary" hidden>Отмена</button>
+<div id="result" class="merge-result" hidden><strong id="result-title"></strong><p id="result-info" class="hint"></p><a id="download" class="submit" download>Скачать PDF</a><button id="share" class="secondary" hidden>Поделиться / сохранить в «Файлы»</button></div>
+<details class="faq"><summary>Форматы и ограничения</summary><p>До 20 файлов и 200 страниц. До 30 МиБ на файл; общий объём на телефоне до 30 МиБ, на ПК до 60 МиБ. Готовый PDF до 40 МиБ на телефоне, до 80 МиБ на ПК. PDF копируются без растеризации и изменения размеров страниц. Изображения преобразуются без уменьшения разрешения, с проверкой исходного DPI и ICC. Если DPI отсутствует, используется 96 DPI. В HEIC/AVIF используется первое изображение; многостраничный TIFF и APNG отклоняются. PDF с паролем, формами, подписью, слоями или активным содержимым не поддерживаются. Несовместимые общие цветовые профили PDF отклоняются. Закладки, цифровые подписи и метаданные документов не переносятся; это объединение страниц, а не сохранение исходных контейнеров. Открывайте документы из доверенных источников.</p></details>
+</section></main>
+<footer><span><svg><use href="#lock"/></svg> Файлы остаются на устройстве</span><span class="foot-links"><a href="licenses.html">Лицензии</a><span>v0.13</span></span></footer>
+<script type="module" src="merge.mjs?v=013"></script></body></html>
