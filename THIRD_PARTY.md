@@ -31,3 +31,5 @@ Recover the original binary by concatenating `core.wasm.gz.part0`, `part1`, `par
 @mlightcad/libredwg-web 0.10.4, GPL-3.0. Exact corresponding source and reproducible limited-memory WASM modification: [cad/vendor/SOURCE.md](cad/vendor/SOURCE.md). Only loaded from the CAD view. Commercial distribution obligations apply; no claim of complete DWG compatibility or independent security audit.
 
 - PDF editor: @pdf-lib/fontkit 1.1.1 (MIT) from npm, DejaVu Sans subset (Bitstream Vera terms). See [source and licenses](vendor/pdf-editor/SOURCE.md).
+
+- High-depth HEIF: libheif-js 1.23.7 / libheif / libde265 (LGPL). Source, exact npm artifact and deterministic memory patch: [vendor/heif-hdr/SOURCE.md](vendor/heif-hdr/SOURCE.md).
