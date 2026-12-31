@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import {decode,validateInput} from './decode.mjs?v=0126';
+import {decode,validateInput} from './decode.mjs?v=0128';
+import {isDwgSizeAllowed} from './limits.mjs?v=0128';
 import {detectFrames} from './frames.mjs?v=0123';
 const expected='85757a52490d1eefe42bded54a0d3626ee75dbf6f7339a82bb3b0a54e72292f5';
 self.onmessage=async({data:{file}})=>{
  try{
-  if(!file||file.size>10*1024**2)throw Error('Превышен установленный размер DWG');
+  if(!file||!isDwgSizeAllowed(file.size))throw Error('Превышен установленный размер DWG');
   const bytes=new Uint8Array(await file.arrayBuffer());validateInput(bytes);
   self.postMessage({status:'Загружаем локальный CAD-движок…'});
   const response=await fetch(new URL('./vendor/libredwg-limited.wasm.gz',import.meta.url),{credentials:'omit'});

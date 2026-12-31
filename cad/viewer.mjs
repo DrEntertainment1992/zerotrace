@@ -1,16 +1,16 @@
+import {isDwgSizeAllowed} from './limits.mjs?v=0128';
 import {labelLayout,LABEL_REFERENCE_PX,sheetLabels} from './labels.mjs?v=0127';
 import {relativePoint,screenBounds,fitCamera,initialRegion,hitRegion,dragRegion,regionBounds} from './camera.mjs?v=0124';
 // Local, read-only top-view camera. Original input is never edited or uploaded.
 const $=id=>document.getElementById(id);
 const app={rotation:0,fitLocked:true,regDrag:null,editIndex:-1,editPrevious:-1,frames:[],selectedFrame:-1,regionMode:false,selection:null,expanded:false,worker:null,file:null,data:null,generation:0,timer:null,paths:[],visible:new Map(),scale:1,fitScale:1,cx:0,cy:0,ox:0,oy:0,width:1,height:1,dpr:1,raf:0};
 const c=$('drawing'),ctx=c.getContext('2d',{alpha:false}),touches=new Map();
-const max=(/iPhone|iPad|Android|Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>0?5:10)*1024**2;
 function status(text,error=false){$('status').textContent=text;$('status').classList.toggle('cad-error',error)}
 function finishWorker(){app.worker?.terminate();app.worker=null;clearTimeout(app.timer);app.timer=null;$('idle').classList.remove('loading');$('cancel').hidden=true}
 function clear(){
  if(app.expanded)expand(false);
  app.generation++;finishWorker();app.frames=[];app.selectedFrame=-1;app.rotation=0;app.fitLocked=true;setRegion(false);app.file=null;app.data=null;app.paths=[];app.visible.clear();touches.clear();$('workspace').hidden=true;$('idle').hidden=false;$('pick-text').textContent='+ Открыть DWG';$('layers').replaceChildren();$('warning-list').replaceChildren();
- $('filename').textContent='';$('facts').textContent='';$('labels-list').replaceChildren();$('label-search').value='';status('Бета · до 10 МиБ (на телефонах до 5 МиБ) · только доверенные файлы');
+ $('filename').textContent='';$('facts').textContent='';$('labels-list').replaceChildren();$('label-search').value='';status('Бета · до 10 МиБ на любом устройстве · только доверенные файлы');
 }
 function resize(){
  if($('workspace').hidden)return;
@@ -94,13 +94,13 @@ function ready(data){
 }
 async function open(file){
  clear();const token=app.generation;
- if(!file||file.size<24||file.size>max){status('Файл должен быть от 24 байт до '+(max/1024**2)+' МиБ.',true);return}
+ if(!file||!isDwgSizeAllowed(file.size)){status('Файл должен быть от 24 байт до 10 МиБ.',true);return}
  app.file=file;$('idle').classList.add('loading');$('cancel').hidden=false;status('Проверяем формат DWG…');
  try{
   const header=new TextDecoder().decode(await file.slice(0,6).arrayBuffer());
   if(token!==app.generation)return;
   if(!/^AC10(?:09|12|14|15|18|21|24|27|32)$/.test(header))throw Error('Это не поддерживаемый DWG');
-  const worker=new Worker(new URL('./worker.mjs?v=0126',import.meta.url),{type:'module'});app.worker=worker;
+  const worker=new Worker(new URL('./worker.mjs?v=0128',import.meta.url),{type:'module'});app.worker=worker;
   app.timer=setTimeout(()=>{if(token===app.generation){clear();status('Превышено время обработки. Попробуйте меньший чертёж.',true)}},30000);
   worker.onmessage=({data:r})=>{if(token!==app.generation)return;if(r.status){status(r.status);return}finishWorker();if(r.error){clear();status(r.error,true);return}try{ready(r.data)}catch(e){clear();status('Не удалось отрисовать чертёж: '+e.message,true)}};
   worker.onerror=()=>{if(token===app.generation){clear();status('Не удалось запустить CAD-движок. Попробуйте другой браузер.',true)}};

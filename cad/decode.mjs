@@ -2,9 +2,9 @@
 import {createModule,LibreDwg} from './vendor/libredwg-web.mjs';
 import {geometry} from './geometry.mjs?v=0126';
 const HEADER=/^AC10(?:09|12|14|15|18|21|24|27|32)$/;
-const MiB=1024**2;
+import {isDwgSizeAllowed} from './limits.mjs?v=0128';
 export function validateInput(bytes){
- if(!(bytes instanceof Uint8Array)||bytes.length<24||bytes.length>10*MiB)throw Error('Размер файла должен быть до 10 МиБ');
+ if(!(bytes instanceof Uint8Array)||!isDwgSizeAllowed(bytes.length))throw Error('Размер файла должен быть до 10 МиБ');
  const version=String.fromCharCode(...bytes.slice(0,6));
  if(!HEADER.test(version))throw Error('Файл не является поддерживаемым DWG (R11–2018+)');
  return version;

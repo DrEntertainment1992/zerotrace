@@ -30,3 +30,15 @@ test('CAD centred label rotates with inserted annotation block',()=>{
  const g=geometry(db([e('INSERT',{name:'tag',insertionPoint:p(10,20),rotation:Math.PI/2,xScale:2,yScale:2})],[b]));
  assert.deepEqual([Math.round(g.texts[0].x),Math.round(g.texts[0].y),g.texts[0].h,g.texts[0].align,g.texts[0].vertical],[0,30,2,'center','middle']);
 });
+
+test('CAD identical input limits for mobile, desktop, worker and decoder',async()=>{
+ const {MAX_DWG_BYTES,MIN_DWG_BYTES,isDwgSizeAllowed}=await import('../cad/limits.mjs');
+ assert.equal(MAX_DWG_BYTES,10*1024**2);assert.equal(MIN_DWG_BYTES,24);
+ for(const size of [24,5*1024**2+1,8*1024**2,MAX_DWG_BYTES]){
+  assert.equal(isDwgSizeAllowed(size),true);
+  const bytes=new Uint8Array(size);bytes.set(new TextEncoder().encode('AC1032'));
+  assert.equal(validateInput(bytes),'AC1032');
+ }
+ for(const size of [0,23,MAX_DWG_BYTES+1,Infinity,NaN])assert.equal(isDwgSizeAllowed(size),false);
+ assert.throws(()=>validateInput(new Uint8Array(MAX_DWG_BYTES+1)),/размер/i);
+});
