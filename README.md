@@ -173,3 +173,6 @@ ICC; the actual pixel samples are transformed to sRGB, with a luminance shoulder
 for PQ/HLG and clipping to the output gamut. HDR reproduction is not preserved.
 The source stays unchanged, and the result discloses color and depth changes.
 Bounded to 4 MP on mobile / 8 MP desktop (existing 16-bit source limits).
+
+### V0.17.5: JPEG Lab batch
+Select up to 8 actual JPEGs (32 MiB combined, still 8 MiB / 4 MP per image), or run five repetitions of the built-in JPEG. Each codec initializes once, decodes each image once, and reports summed decode/output time, initialization, and pixel-weighted comparison. File reads and comparison itself are excluded from codec timings; no metadata preservation claim. The worker keeps both modules for 60 seconds after completing a test, and is destroyed on reset, cancellation, error, timeout or page exit. Batch processing is sequential and does not retain previous RGBA buffers. The production converter is unchanged.

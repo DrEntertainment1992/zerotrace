@@ -19,3 +19,6 @@
 
 .lab main{grid-template-columns:minmax(0,1fr)}.lab .studio{min-width:0}.lab .lab-select,.lab .lab-result{min-width:0}
 .lab .lab-result dd{min-width:0;max-width:62%;overflow-wrap:anywhere}.lab .lab-result dt{min-width:0}
+.lab #batchRows article{border-top:1px solid #adc5dd75;padding:12px 2px}
+.lab #batchRows h3{margin:0 0 6px;font-size:14px;overflow-wrap:anywhere}
+.lab #batchRows p{margin:4px 0;color:#527191;font-size:12px;line-height:1.5}
