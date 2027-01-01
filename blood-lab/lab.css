@@ -18,3 +18,4 @@
 .lab .source-picker input:focus-visible+label{outline:2px solid #2478cf}
 
 .lab main{grid-template-columns:minmax(0,1fr)}.lab .studio{min-width:0}.lab .lab-select,.lab .lab-result{min-width:0}
+.lab .lab-result dd{min-width:0;max-width:62%;overflow-wrap:anywhere}.lab .lab-result dt{min-width:0}

@@ -155,3 +155,12 @@ PNG/JPEG/TIFF/BMP/WebP/HEIC/AVIF и PDF допускают до 60 МиБ на �
 
 ### V0.17.2: Blood Lab
 Standalone experimental tab, not used in conversion or file editing. Runs a real CRC32 module compiled in Blood 0.0.30 to import-free WebAssembly, comparing the median of five warm runs against indexed JavaScript and existing ZIP CRC32, including matched slicing-by-8 Blood and JS implementations. Select 1/4/16 MiB deterministic data or a local file up to 16 MiB. Runs in a disposable Worker with 30-second watchdog. Source and pinned build instructions: blood-lab/SOURCE.md.
+
+### V0.17.3: JPEG Lab
+Separate experimental JPEG benchmark using the pure Blood 0.0.30 image package,
+the existing ImageMagick WASM codec, and browser RGBA decoding where comparable.
+Reports warmed medians, input/output copy, cold initialization, and raw RGB
+pixel differences. 8 MiB / 4 MP lab cap; no file upload, no changes to the converter.
+The built-in test JPEG is synthetic and untagged. Metadata-bearing JPEGs are
+compared as raw samples with ImageMagick only; this does not certify ICC or DPI
+preservation. See `blood-lab/jpeg/SOURCE.md`.

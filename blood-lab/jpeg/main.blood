@@ -1,0 +1,19 @@
+namespace jpeglab
+
+@export("decode_jpeg")
+pub fn decode_jpeg(bytes: [u8], w: u32, h: u32, mut out: [u8]) -> i32 {
+    let result: Result<image.Image, image.Error> = try {
+        .Ok(image.jpeg_decode_with(bytes, image.Caps { max_pixels: 4_000_000 }, image.JpegOptions {})?)
+    } catch {
+        e => .Err(e),
+    }
+    match move result {
+        .Ok(img) => {
+            let pixels = img.pixels.view_of()
+            if img.w != w || img.h != h || pixels.len != out.len { return -2 }
+            let _ = std.slice.copy_bytes(mut out, pixels)
+            0
+        },
+        .Err(_) => -1,
+    }
+}

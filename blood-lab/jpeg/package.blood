@@ -1,0 +1,6 @@
+Package {
+    name: "jpeglab"
+    caps: []
+    deps: [Dep { name: "image", source: .Path { path: "../src/pkg/image" } }]
+    ffi: Ffi { symbols: ["decode_jpeg"] }
+}

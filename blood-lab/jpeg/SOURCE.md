@@ -1,0 +1,5 @@
+# JPEG Lab
+Pure Blood JPEG decoder: upstream anomalyco/blood pkg/image, v0.0.30, commit c28f09053cb2fdabfd3bd6ee6aa8222ad3614309. MIT; see ../LICENSE and notices. No upstream codec changes: remove the upstream test-only verify dependency for the standalone build workspace. The compiler and toolchain are the same as ../SOURCE.md.
+Download the pinned source from https://github.com/anomalyco/blood/tree/c28f09053cb2fdabfd3bd6ee6aa8222ad3614309/pkg/image into src/pkg/image; place this wrapper in jpeg; workspace.blood at their common parent: Workspace { members: ["jpeg", "src/pkg/image"] }. Build from jpeg with blood build jpeglab --target wasm32-unknown-unknown --emit cdylib --release --opt 3 --offline -o jpeg.wasm.
+WASM SHA-256: 93b3d55c08bce9c4d994a4b5d8a2f1d9e98952c64f2565d3cebeef74df733781. No imports. Input limits 8 MiB / 4 MP. Decoder output is raw RGBA8, without ICC transform or EXIF rotation; not a replacement for the main converter.
+sample.jpg is a synthetic 1600x1200 RGB gradient, created locally with Python/Pillow, JPEG quality 90, no chroma subsampling or profile. Pixel formula R=x%256, G=y%256, B=(floor(x/3)+floor(y/3))%256.
