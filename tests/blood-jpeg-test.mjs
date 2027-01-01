@@ -45,3 +45,20 @@ test('JPEG Lab batch reuses both actual decoders, sums codec times and weights p
  assert.throws(()=>validateBatch(Array(5).fill({size:MAX_BYTES})),/32 МиБ/);
  assert.throws(()=>validateBatch([{size:MAX_BYTES+1}]),/8 МиБ/);
 });
+test('full Blood JPEG -> PNG independently verifies ICC, DPI and all 8 EXIF orientations against production',async()=>{
+ const {benchmarkPNG}=await import('../blood-lab/jpeg/png-benchmark.mjs');
+ const {jpegMetadata}=await import('../blood-lab/jpeg/png-convert.mjs');
+ const src=await fs.readFile(new URL('./fixtures/tagged.jpg',import.meta.url));
+ function withOrientation(o){
+  // EXIF IFD0 with Orientation and nothing else; original JFIF supplies DPI.
+  const a=Buffer.alloc(32);a.write('Exif\0\0',0,'binary');a.write('II',6);a.writeUInt16LE(42,8);a.writeUInt32LE(8,10);a.writeUInt16LE(1,14);a.writeUInt16LE(274,16);a.writeUInt16LE(3,18);a.writeUInt32LE(1,20);a.writeUInt16LE(o,24);
+  const marker=Buffer.from([255,225,0,a.length+2]);return Buffer.concat([src.subarray(0,2),marker,a,src.subarray(2)]);
+ }
+ for(let o=1;o<=8;o++){
+  const bytes=withOrientation(o),m=jpegMetadata(bytes);assert.equal(m.orientation,o);
+  const r=benchmarkPNG(e,bytes);assert.equal(r.orientation,o);assert.equal(r.width,o>=5?80:140);assert.equal(r.height,o>=5?140:80);assert.equal(r.profileBytes,588);
+  assert.equal(r.dpi,true);assert.equal(r.icc,true);assert.equal(r.comparison.exact,100);assert.equal(r.comparison.alpha,0);assert.ok(Math.abs(r.bloodDpi.x-(o>=5?200:300))<.06);
+ }
+ assert.throws(()=>jpegMetadata(withOrientation(9)),/ориентация/);
+ const plain=benchmarkPNG(e,sample);assert.equal(plain.profileBytes,0);assert.equal(plain.sourceDpi,null);assert.equal(plain.bloodDpi,null);assert.equal(plain.comparison.exact,100);
+});

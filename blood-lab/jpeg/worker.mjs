@@ -1,6 +1,7 @@
 import {inspectJPEG,makeBloodJPEG,bloodDecode,diff,median,MAX_BYTES} from './core.mjs';
 import {initJPEGMagick,magickDecode} from './magick.mjs';
 import {validateBatch,runBatch} from './batch.mjs?v=0175';
+import {benchmarkPNG} from './png-benchmark.mjs?v=0176';
 const status=text=>self.postMessage({status:text});
 const timings=()=>({decode:[],copy:[]});
 async function nativeDecode(bytes,{width,height}){
@@ -32,10 +33,18 @@ async function initMagick(){
  const t=performance.now();await initJPEGMagick();magickReady=true;
  return {ms:performance.now()-t,reused:false};
 }
-self.onmessage=async({data:{files=[],repeat=false}})=>{
+self.onmessage=async({data:{files=[],repeat=false,png=false}})=>{
  if(busy)return;busy=true;
  try{
   const sources=validateBatch(files,repeat);
+  if(png){
+   if(sources.length!==1)throw Error('Для теста PNG выберите один JPEG.');
+   status('Читаем JPEG…');
+   const bytes=await read(sources[0]);inspectJPEG(bytes);
+   const bi=await initBlood(),mi=await initMagick();
+   const r=benchmarkPNG(bi.exports,bytes,status);
+   self.postMessage({png:{...r,bloodInit:bi.ms,magickInit:mi.ms}},[r.bloodBytes.buffer,r.magickBytes.buffer]);return;
+  }
   if(sources.length>1){
    const result=await runBatch(sources,{read,initBlood,initMagick,decodeMagick:magickDecode,status});
    self.postMessage({batch:result});return;
