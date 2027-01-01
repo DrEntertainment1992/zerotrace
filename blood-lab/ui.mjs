@@ -32,7 +32,7 @@ $('run').onclick=()=>{
       $('crc').textContent=r.crc;
       $('result-size').textContent=(r.size/1048576).toFixed(2)+' МиБ';
       $('blood').textContent=fmt(r.blood);$('indexed').textContent=fmt(r.indexed);$('zip').textContent=fmt(r.zip);
-      $('copy').textContent=fmt(r.copy);$('init').textContent=fmt(r.init);
+      $('blood8').textContent=fmt(r.blood8);$('js8').textContent=fmt(r.js8);$('copy').textContent=fmt(r.copy);$('init').textContent=fmt(r.init);
       $('results').hidden=false;status('Готово: все контрольные суммы совпали.');
     };
     worker.onerror=()=>{finish();status('Не удалось запустить тест Blood в этом браузере.',true);};
