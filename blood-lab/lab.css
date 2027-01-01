@@ -1,0 +1,20 @@
+.lab .studio{max-width:560px;width:100%}
+.lab .lab-badge{display:inline-block;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#5679a0;border:1px solid #aac5e09c;border-radius:20px;padding:5px 11px;background:#ffffff80}
+.lab .lab-controls{display:grid;gap:12px;margin:26px 0 16px;text-align:left}
+.lab .lab-select{padding:10px 12px;border:1px solid #aac5e09c;border-radius:12px;background:#ffffff90;font-size:16px;color:#315d87;width:100%}
+.lab .source-picker{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.lab .source-picker #choose{cursor:pointer;flex:1}
+.lab #source{display:block;color:#56748f;font-size:13px;overflow-wrap:anywhere}
+.lab .lab-result{margin:14px 0;border:1px solid #a9c5e068;background:#ffffff75;border-radius:16px;text-align:left;padding:14px}
+.lab .lab-result dl{margin:0;display:grid;gap:0}
+.lab .lab-result dl div{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 2px;border-bottom:1px solid #adc5dd75}
+.lab .lab-result dt{font-size:13px;color:#527191}
+.lab .lab-result dd{margin:0;font:600 14px ui-monospace,monospace;text-align:right}
+.lab .lab-result dl div:last-child{border-bottom:0}
+.lab .lab-note{color:#60748d;font-size:12px;line-height:1.55;text-align:left;margin:12px 0}
+.lab .lab-actions{display:flex;gap:9px}.lab .lab-actions .submit{flex:1}
+.lab .lab-actions .secondary{min-width:80px}
+.lab [hidden]{display:none!important}
+.lab .source-picker input:focus-visible+label{outline:2px solid #2478cf}
+
+.lab main{grid-template-columns:minmax(0,1fr)}.lab .studio{min-width:0}.lab .lab-select,.lab .lab-result{min-width:0}
