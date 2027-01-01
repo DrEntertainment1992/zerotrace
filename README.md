@@ -164,3 +164,12 @@ pixel differences. 8 MiB / 4 MP lab cap; no file upload, no changes to the conve
 The built-in test JPEG is synthetic and untagged. Metadata-bearing JPEGs are
 compared as raw samples with ImageMagick only; this does not certify ICC or DPI
 preservation. See `blood-lab/jpeg/SOURCE.md`.
+
+### V0.17.4: 16-bit PNG to JPEG
+The normal converter offers explicit consent only for the 16-bit PNG → JPEG
+route. SDR RGB ICC and compatible physical DPI are retained, and input samples
+are reduced to 8 bits. Supported cICP encodings take precedence over fallback
+ICC; the actual pixel samples are transformed to sRGB, with a luminance shoulder
+for PQ/HLG and clipping to the output gamut. HDR reproduction is not preserved.
+The source stays unchanged, and the result discloses color and depth changes.
+Bounded to 4 MP on mobile / 8 MP desktop (existing 16-bit source limits).

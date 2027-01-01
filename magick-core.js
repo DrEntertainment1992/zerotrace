@@ -137,6 +137,7 @@ export function convertMagick(input,type,target,options={},policy=limits()){
    const size=planSize({width:im.width,height:im.height},options,policy);if(size.width!==im.width||size.height!==im.height)im.resize(size.width,size.height);
   }
   if(target==='JPEG'&&im.hasAlpha){im.backgroundColor=MagickColors.White;im.alpha(AlphaAction.Remove)}
+  if(target==='JPEG'&&type==='PNG'&&options.jpeg16RGB===true){im.colorType=ColorType.TrueColor;im.settings.colorType=ColorType.TrueColor;}
   im.quality=Math.max(1,Math.min(100,Math.round((Number(options.quality)||.9)*100)));
   if(target==='PDF'&&options.losslessPDF)im.setCompression(CompressionMethod.Zip);
   let width=im.width,height=im.height,bytes;

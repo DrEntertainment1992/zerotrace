@@ -22,7 +22,7 @@ export async function inspectInput(file,policy=limits()){
  const b=new Uint8Array(await file.slice(0,Math.min(file.size,16384)).arrayBuffer());
  const magic=detectBytes(b,'');
  if(magic==='ZIP'){checkConverterSize(file.size,'ZIP',policy);return {type:await zipType(file),method:'структура архива'}}
- if(magic!=='Неизвестный'){checkConverterSize(file.size,magic,policy);return {type:magic,method:'сигнатура'}}
+ if(magic!=='Неизвестный'){checkConverterSize(file.size,magic,policy);return {type:magic,method:'сигнатура',...(magic==='PNG'&&b.length>=29?{depth:b[24]}:{})}}
  checkConverterSize(file.size,'TXT',policy);
  let content;try{content=new TextDecoder('utf-8',{fatal:true}).decode(b,{stream:b.length<file.size})}catch{return {type:null,choices:[]}}
  if(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(content))return {type:null,choices:[]};
