@@ -1,0 +1,44 @@
+namespace rastertifflab
+
+// Measure actual compressibility on small contiguous RGB/gray slices.
+ // JPEG noise often expands under Deflate; the original converter used uncompressed TIFF.
+priv fn choose_compression(source: view image.Image,ch:u32) -> image.TiffCompression {
+    let n=source.w.to_u64()*source.h.to_u64()
+    if n<16384u64 { return .Deflate }
+    let raw: Vec<u8> = Vec.with_capacity_u8(32768u64*ch.to_u64())
+    let pixels=source.pixels.view_of()
+    for block in 0u64..8u64 {
+        let start=(n-4096u64)*block/7u64
+        for i in start..start+4096u64 {
+            for k in 0u64..ch.to_u64() { raw.push(pixels[i*4u64+k]) }
+        }
+    }
+    let sample=std.compress.deflate.deflate_level(raw.view_of(),3u8)
+    if sample.len()*5u64<raw.len()*4u64 { .Deflate } else { .Uncompressed }
+}
+
+priv fn convert_checked(bytes:[u8],w:u32,h:u32,kind:u32,ch:u32,mut decoded:[u8]) -> Vec<u8> fails { image.Error } {
+    let caps=image.Caps { max_pixels:4_000_000 }
+    let img=if kind==4u32 { image.bmp_decode_dib(bytes[14u64..bytes.len],caps)? } else if kind==3u32 { image.zerotrace_decode_vp8(bytes,caps)? } else { image.zerotrace_decode_still(bytes,kind,caps)? }
+    if img.w!=w||img.h!=h||img.pixels.len()!=decoded.len { fail image.Error.Malformed }
+    let _=std.slice.copy_bytes(mut decoded,img.pixels.view_of())
+    if ch==3u32&&!image.opaque_fast(img.pixels.view_of()) { fail image.Error.Malformed }
+    let color=if ch==3u32 { image.ColorType.Rgb } else { image.ColorType.Rgba }
+    let comp=choose_compression(img,ch)
+    image.tiff_encode(img,color,image.TiffEncodeOptions { byte_order:.Big,compression:comp,planar:.Chunky })?
+}
+@export("raster_to_tiff")
+pub fn raster_to_tiff(bytes:[u8],w:u32,h:u32,kind:u32,ch:u32,mut decoded:[u8],mut out:[u8]) -> i32 {
+    let count=w.to_u64()*h.to_u64()
+    if bytes.len<13u64||bytes.len>25_165_824u64||w==0u32||h==0u32||count>4_000_000u64||kind<1u32||kind>4u32||(ch!=3u32&&ch!=4u32)||decoded.len!=count*4u64||(kind==4u32&&bytes.len<54u64) { return -2 }
+    let result: Result<Vec<u8>,image.Error> = try { .Ok(convert_checked(bytes,w,h,kind,ch,mut decoded)?) } catch { e => .Err(e) }
+    match move result {
+        .Ok(tiff)=> {
+            if tiff.len()>out.len { return -3 }
+            let n=tiff.len().to_i32()
+            let _=std.slice.copy_bytes(mut out[0..tiff.len()],tiff.view_of())
+            n
+        },
+        .Err(_) => -1,
+    }
+}
