@@ -1,0 +1,6 @@
+Package {
+ name: "jsonlab"
+ caps: []
+ deps: []
+ ffi: Ffi { symbols: ["json_to_frame", "json_to_delimited"] }
+}

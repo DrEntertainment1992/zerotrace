@@ -1,4 +1,4 @@
-import {test} from 'node:test';import {deflateSync} from 'node:zlib';import {crc32} from '../zip-core.js?v=0220';import assert from 'node:assert/strict';import fs from 'node:fs/promises';import vm from 'node:vm';
+import {test} from 'node:test';import {deflateSync} from 'node:zlib';import {crc32} from '../zip-core.js?v=0221';import assert from 'node:assert/strict';import fs from 'node:fs/promises';import vm from 'node:vm';
 import {PDFDocument,PDFName,PDFRawStream,PDFArray,degrees,rgb} from '../vendor/pdf-lib/pdf-lib.mjs';import {inspectEditable,rectangle,rasterSize,exportEditedPDF,placement,validateOperation} from '../pdf-edit-core.mjs';
 import {inspectPDFColor} from '../pdf-color.js';
 const n=s=>PDFName.of(s);let fontkit,fontBytes;

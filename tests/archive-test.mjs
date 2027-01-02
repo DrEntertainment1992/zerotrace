@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {zipSync} from '../vendor/fflate/fflate.mjs';
-import {openZip,unpackZip} from '../zip-core.js?v=0220';
+import {openZip,unpackZip} from '../zip-core.js?v=0221';
 import {browseZip,previewOf} from '../archive-core.js';
 import {readFileSync} from 'node:fs';
 const enc=s=>new TextEncoder().encode(s);

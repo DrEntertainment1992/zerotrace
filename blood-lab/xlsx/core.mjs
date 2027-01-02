@@ -1,5 +1,5 @@
-import {externalPackage,verifyExternal} from './external.mjs?v=0220';
-import {unpackZip,openZip} from '../../zip-core.js?v=0220';
+import {externalPackage,verifyExternal} from './external.mjs?v=0221';
+import {unpackZip,openZip} from '../../zip-core.js?v=0221';
 const MiB=1048576,MAX=10*MiB,fail=s=>{throw Error('Blood XLSX: '+s)};
 export const XLSX_HASH='a22b0d30848ac57491e16e0bdada1fdf62885c34f5cb38673566d61775d274df';
 const parts=['[Content_Types].xml','_rels/.rels','xl/workbook.xml','xl/_rels/workbook.xml.rels','xl/worksheets/sheet1.xml'];
@@ -133,5 +133,5 @@ export function verifyXLSX(bytes,rows){
  return {rows:n,cols:m,cells:count};
 }
 export async function loadBloodXLSX(){
- try{const r=await fetch(new URL('./xlsx.wasm?v=0220',import.meta.url),{credentials:'same-origin'});if(!r.ok)return null;return await makeBloodXLSX(await r.arrayBuffer())}catch{return null}
+ try{const r=await fetch(new URL('./xlsx.wasm?v=0221',import.meta.url),{credentials:'same-origin'});if(!r.ok)return null;return await makeBloodXLSX(await r.arrayBuffer())}catch{return null}
 }

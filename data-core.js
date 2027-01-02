@@ -1,5 +1,6 @@
-import {verifyXLSX} from './blood-lab/xlsx/core.mjs?v=0220';
-import {unpackZip,packZip} from './zip-core.js?v=0220';
+import {verifyCSVWritten} from './blood-lab/csv/core.mjs?v=0221';
+import {verifyXLSX} from './blood-lab/xlsx/core.mjs?v=0221';
+import {unpackZip,packZip} from './zip-core.js?v=0221';
 const MiB=1024**2, MAX_CELLS=250000, MAX_ROWS=50000, MAX_COLS=512, MAX_TEXT=8*MiB;
 const decode=b=>{if(b.length>MAX_TEXT)throw Error('Текстовая таблица больше 8 МБ');try{return new TextDecoder('utf-8',{fatal:true}).decode(b)}catch{throw Error('Поддерживается UTF-8 / UTF-8 BOM')}};
 const encode=s=>new TextEncoder().encode(s);
@@ -82,19 +83,30 @@ async function writeXlsx(rows){
 }
 const mime={CSV:'text/csv;charset=utf-8',TSV:'text/tab-separated-values;charset=utf-8',JSON:'application/json',XLSX:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',ZIP:'application/zip'};
 const safeName=s=>s.replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_').slice(0,100)||'file';
-export async function convertData({input,type,target,name,remaining=100*MiB,zipCodec=null,csvCodec=null,xlsxCodec=null,xlsxReader=null}){
+export async function convertData({input,type,target,name,remaining=100*MiB,zipCodec=null,csvCodec=null,xlsxCodec=null,xlsxReader=null,jsonReader=null}){
  const b=new Uint8Array(input),base=safeName(name.replace(/\.[^.]+$/,''));
  if(type==='ZIP'&&target==='Извлечь'){
   const files=unpackZip(b,{limit:Math.min(remaining,60*MiB),maxEntries:100,codec:zipCodec});let seen=new Set();if(!files.length)throw Error('ZIP не содержит файлов');
   return files.map((f,i)=>{let n=safeName(f.name.split('/').pop());if(seen.has(n.toLowerCase()))n=(i+1)+'-'+n;while(seen.has(n.toLowerCase()))n='_'+n;seen.add(n.toLowerCase());return {name:n,bytes:f.bytes,mime:'application/octet-stream',metadata:{kind:'archive',note:'Путь в ZIP: '+f.name+' · CRC32 проверен'}}});
  }
- if(typeof csvCodec==='function'&&type!=='XLSX')csvCodec=await csvCodec();
- let sheets,nativeTable=null,sourceSep=null,nativeReader=false;
+ if(typeof csvCodec==='function'&&type!=='XLSX'&&type!=='JSON')csvCodec=await csvCodec();
+ let sheets,nativeTable=null,sourceSep=null,nativeReader=false,directJSON=null;
  if(type==='XLSX'){
   if(xlsxReader){try{let codec=typeof xlsxReader==='function'?await xlsxReader():xlsxReader;if(codec){sheets=codec.readAll?codec.readAll(b):[codec.read(b)];nativeReader=true}}catch{}}
   xlsxReader=null;if(!nativeReader)sheets=await readXlsx(b);if(typeof csvCodec==='function')csvCodec=await csvCodec();
  }
- else if(type==='JSON')sheets=[{rows:parseJSON(decode(b))}];
+ else if(type==='JSON'){
+  const source=decode(b),rows=parseJSON(source);
+  if(jsonReader&&['CSV','TSV'].includes(target))try{
+   const codec=typeof jsonReader==='function'?await jsonReader():jsonReader;
+   if(codec){
+    const sep=target==='TSV'?'\t':',',normalized=rows.map(r=>r.map(csvValue));
+    const candidate=codec.writeDelimited(b,sep);verifyCSVWritten(candidate,normalized,sep);
+    directJSON=candidate;
+   }
+  }catch{}
+  jsonReader=null;if(!directJSON&&typeof csvCodec==='function'&&['CSV','TSV'].includes(target))csvCodec=await csvCodec();sheets=[{rows}];
+ }
  else if(type==='TSV'||type==='CSV'){const source=decode(b),sep=type==='TSV'?'\t':delimiter(source);sourceSep=sep;
   if(csvCodec)try{nativeTable=csvCodec.parse(b,source,sep)}catch{nativeTable=null}
   sheets=[{rows:nativeTable?nativeTable.rows:parseCSV(source,sep)}];
@@ -111,14 +123,15 @@ export async function convertData({input,type,target,name,remaining=100*MiB,zipC
    if(!nativeXlsx)bytes=await writeXlsx(rows);
   }else if(target==='JSON')bytes=nativeTable?nativeTable.json:encode(JSON.stringify(rows));else if(target==='CSV'||target==='TSV'){
    const sep=target==='TSV'?'\t':',';
-   if(csvCodec){const normalized=rows.map(r=>r.map(csvValue));
+   if(directJSON){bytes=directJSON;nativeWriter=true}
+   else if(csvCodec){const normalized=rows.map(r=>r.map(csvValue));
     try{bytes=sourceSep!==null?csvCodec.writeSource(b,normalized,sourceSep,sep):csvCodec.writeRows(normalized,sep);nativeWriter=true}catch{}
    }
    if(!nativeWriter)bytes=encode(serializeCSV(rows,sep));
   }else throw Error('Неизвестный формат таблицы');
   total+=bytes.length;if(total>remaining)throw Error('Результаты превышают предел');
   const suffix=sheets.length>1?'-'+(i+1)+'-'+safeName(sheet):'';
-  output.push({name:base+suffix+'.'+target.toLowerCase(),bytes,mime:mime[target],metadata:{kind:'table',...dimensions,...(nativeTable?{engine:'blood-csv'}:nativeWriter?{engine:'blood-csv-write'}:{}),...(nativeWriter?{writer:'blood-csv'}:nativeXlsx?{writer:'blood-xlsx',engine:'blood-xlsx'}:{}),...(nativeReader?{reader:'blood-xlsx',engine:'blood-xlsx-read'}:{}),note:(nativeTable?'Blood: проверены все исходные строковые значения. ':'')+(nativeWriter?'Blood: запись CSV/TSV проверена побайтно. ':'')+(nativeXlsx?'Blood: XLSX записан и проверен по всем ячейкам. ':'')+(nativeReader?'Blood: XLSX прочитан и проверен по всем ячейкам. ':'')+(sheet?'Лист: '+sheet+'. ':'')+'Только значения; форматирование и формулы не переносятся.'+(formulas?' Сохранённые результаты формул: '+formulas+'.':'')}});
+  output.push({name:base+suffix+'.'+target.toLowerCase(),bytes,mime:mime[target],metadata:{kind:'table',...dimensions,...(nativeTable?{engine:'blood-csv'}:nativeWriter?{engine:'blood-csv-write'}:{}),...(nativeWriter?{writer:directJSON?'blood-json':'blood-csv'}:nativeXlsx?{writer:'blood-xlsx',engine:'blood-xlsx'}:{}),...(nativeReader?{reader:'blood-xlsx',engine:'blood-xlsx-read'}:directJSON?{reader:'blood-json',engine:'blood-json-pipeline'}:{}),note:(nativeTable?'Blood: проверены все исходные строковые значения. ':'')+(nativeWriter?'Blood: запись CSV/TSV проверена побайтно. ':'')+(nativeXlsx?'Blood: XLSX записан и проверен по всем ячейкам. ':'')+(nativeReader?'Blood: XLSX прочитан и проверен по всем ячейкам. ':'')+(directJSON?'Blood: JSON прочитан и проверен по всем ячейкам. ':'')+(sheet?'Лист: '+sheet+'. ':'')+'Только значения; форматирование и формулы не переносятся.'+(formulas?' Сохранённые результаты формул: '+formulas+'.':'')}});
  }
  return output;
 }

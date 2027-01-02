@@ -1,0 +1,184 @@
+namespace jsonlab
+
+// Bounded scalar frame (u32 row count, u8 kind, row lengths, scalar records).
+// Numbers retain original decimal spelling; JS applies the existing Number
+// semantics and independently compares all normalized rows to the old parser.
+priv fn put32(mut out:Vec<u8>,n:u64) {
+    for s in 0u64..4u64 {out.push((n>>(s*8u64)).to_u8())}
+}
+priv fn put_text(mut out:Vec<u8>,v:[u8],cap:u64) -> bool {
+    if out.len()+4u64+v.len>cap {return false}
+    put32(mut out,v.len);out.push_bytes(v);true
+}
+priv fn scalar(mut out:Vec<u8>,v:std.json.DocNode,cap:u64) -> bool {
+    if out.len()+1u64>cap {return false}
+    if v.is_null() {out.push(0u8);return true}
+    if v.is_bool() {
+        let .Some(b)=v.as_bool() else {return false}
+        out.push(if b {2u8}else{1u8});return true
+    }
+    if v.is_str() {
+        let .Some(s)=v.as_str_bytes() else {return false}
+        out.push(3u8);return put_text(mut out,s,cap)
+    }
+    if v.is_number() {
+        out.push(4u8);return put_text(mut out,v.raw_bytes(),cap)
+    }
+    false
+}
+priv fn bounded(input:[u8]) -> bool {
+    // Limit structural tokens before allocating the JSON tape. Escaped quotes
+    // and punctuation inside strings do not contribute to the budget.
+    let quoted=false;let escaped=false;let tokens=0u64
+    for ch in input {
+        if quoted {
+            if escaped {escaped=false}
+            else if ch==92u8 {escaped=true}
+            else if ch==34u8 {quoted=false}
+        }else if ch==34u8 {quoted=true}
+        else if ch==44u8||ch==58u8||ch==91u8||ch==123u8 {
+            tokens+=1u64
+            if tokens>600_000u64 {return false}
+        }
+    }
+    true
+}
+priv fn parse(input:[u8],mut result:[u8]) -> i32 fails {std.json.Bad} {
+    let doc=std.json.Doc.parse_bytes_with(input,std.json.ParseOptions {max_depth:2u64,surrogates:.Reject})?
+    let root=doc.root()
+    if !root.is_array()||root.len()>50_000u64 {return -2}
+    let records=false
+    if root.len()>0u64 {
+        let .Some(first)=root.at(0u64) else {return -1}
+        if first.is_object() {records=true}
+        else if !first.is_array() {return -1}
+    }
+    let bytes:Vec<u8>=Vec.with_capacity_u8(if input.len<result.len {input.len}else{result.len})
+    put32(mut bytes,root.len());bytes.push(if records {1u8}else{0u8})
+    let rows=root.elems();let cells=0u64;let maxcols=0u64
+    while rows.next(root) is .Some(row) {
+        if (records&&!row.is_object())||(!records&&!row.is_array()) {return -1}
+        let n=row.len()
+        if n>maxcols {maxcols=n}
+        cells+=n
+        if n>512u64||cells>250_000u64||maxcols*root.len()>250_000u64||bytes.len()+4u64>result.len {return -2}
+        put32(mut bytes,n)
+        if records {
+            let fields=row.fields();let count=0u64
+            while fields.next(row) is .Some(field) {
+                if !put_text(mut bytes,field.key(),result.len)||!scalar(mut bytes,field.value,result.len) {return -3}
+                count+=1u64
+            }
+            if count!=n {return -1}
+        }else {
+            let values=row.elems();let count=0u64
+            while values.next(row) is .Some(value) {
+                if !scalar(mut bytes,value,result.len) {return -3}
+                count+=1u64
+            }
+            if count!=n {return -1}
+        }
+    }
+    let _=std.slice.copy_bytes(mut result[0..bytes.len()],bytes.view_of())
+    bytes.len().to_i32()
+}
+@export("json_to_frame")
+pub fn json_to_frame(input:[u8],mut out:[u8]) -> i32 {
+    if input.len>8_388_608u64||out.len<5u64||out.len>20_971_520u64 {return -2}
+    let b=if input.len>=3u64&&input[0]==239u8&&input[1]==187u8&&input[2]==191u8 {input[3u64..input.len]}else{input}
+    if !bounded(b) {return -2}
+    try {parse(b,mut out)?}catch{_=>-1}
+}
+
+// Direct JSON array-of-arrays or same-schema objects -> ZeroTrace CSV/TSV.
+// The JS gate checks canonical number formatting, formula safety and every
+// output byte against the prior semantics before returning the candidate.
+priv fn append_field(mut bytes:Vec<u8>,field:[u8],sep:u8) {
+    let quote=false
+    for v in field {if v==sep||v==34u8||v==13u8||v==10u8 {quote=true;break}}
+    if !quote {bytes.push_bytes(field);return}
+    bytes.push(34u8)
+    let start=0u64
+    for i in 0u64..field.len {
+        if field[i]==34u8 {
+            bytes.push_bytes(field[start..i+1u64]);bytes.push(34u8);start=i+1u64
+        }
+    }
+    if start<field.len {bytes.push_bytes(field[start..field.len])}
+    bytes.push(34u8)
+}
+priv fn append_scalar(mut bytes:Vec<u8>,value:std.json.DocNode,sep:u8,cap:u64) -> bool {
+    if value.is_str() {
+        let .Some(s)=value.as_str_bytes() else {return false}
+        if bytes.len()+2u64*s.len+2u64>cap {return false}
+        append_field(mut bytes,s,sep)
+    }else if value.is_bool()||value.is_number() {
+        let raw=value.raw_bytes()
+        if bytes.len()+raw.len+2u64>cap {return false}
+        bytes.push_bytes(raw)
+    }else if !value.is_null() {return false}
+    bytes.len()+2u64<=cap
+}
+priv fn delimited(input:[u8],sep:u8,mut result:[u8]) -> i32 fails {std.json.Bad} {
+    let doc=std.json.Doc.parse_bytes_with(input,std.json.ParseOptions {max_depth:2u64,surrogates:.Reject})?
+    let root=doc.root()
+    if !root.is_array()||root.len()>50_000u64 {return -2}
+    let bytes:Vec<u8>=Vec.with_capacity_u8(if input.len<result.len {input.len}else{result.len})
+    bytes.push_bytes(b"\xef\xbb\xbf")
+    if root.len()>0u64 {
+        let .Some(first)=root.at(0u64) else {return -1}
+        if first.is_object() {
+            let n=first.len()
+            if n>512u64||root.len()+1u64>50_000u64||n*(root.len()+1u64)>250_000u64 {return -2}
+            let header=first.fields();let count=0u64
+            while header.next(first) is .Some(field) {
+                if count>0u64 {bytes.push(sep)}
+                let k=field.key()
+                if bytes.len()+2u64*k.len+4u64>result.len {return -3}
+                append_field(mut bytes,k,sep);count+=1u64
+            }
+            if count!=n||bytes.len()+2u64>result.len {return -1}
+            bytes.push_bytes(b"\r\n")
+            let rows=root.elems()
+            while rows.next(root) is .Some(row) {
+                if !row.is_object()||row.len()!=n {return -1}
+                let fields=row.fields();let keys=first.fields();let k=0u64
+                while fields.next(row) is .Some(field) {
+                    let .Some(key)=keys.next(first) else {return -1}
+                    if !std.bytes.eq(field.key(),key.key()) {return -1}
+                    if k>0u64 {bytes.push(sep)}
+                    if !append_scalar(mut bytes,field.value,sep,result.len) {return -3}
+                    k+=1u64
+                }
+                if k!=n||bytes.len()+2u64>result.len {return -1}
+                bytes.push_bytes(b"\r\n")
+            }
+            let _=std.slice.copy_bytes(mut result[0..bytes.len()],bytes.view_of())
+            return bytes.len().to_i32()
+        }
+    }
+    let rows=root.elems();let maxcols=0u64
+    while rows.next(root) is .Some(row) {
+        if !row.is_array() {return -1}
+        let n=row.len()
+        if n>maxcols {maxcols=n}
+        if n>512u64||maxcols*root.len()>250_000u64 {return -2}
+        let values=row.elems();let count=0u64
+        while values.next(row) is .Some(value) {
+            if count>0u64 {bytes.push(sep)}
+            if !append_scalar(mut bytes,value,sep,result.len) {return -3}
+            count+=1u64
+        }
+        if count!=n||bytes.len()+2u64>result.len {return -3}
+        bytes.push_bytes(b"\r\n")
+    }
+    let _=std.slice.copy_bytes(mut result[0..bytes.len()],bytes.view_of())
+    bytes.len().to_i32()
+}
+@export("json_to_delimited")
+pub fn json_to_delimited(input:[u8],sep:u32,mut out:[u8]) -> i32 {
+    if input.len>8_388_608u64||out.len<3u64||out.len>20_971_520u64||(sep!=9u32&&sep!=44u32) {return -2}
+    let b=if input.len>=3u64&&input[0]==239u8&&input[1]==187u8&&input[2]==191u8 {input[3u64..input.len]}else{input}
+    if !bounded(b) {return -2}
+    try {delimited(b,sep.to_u8(),mut out)?}catch{_=>-1}
+}
