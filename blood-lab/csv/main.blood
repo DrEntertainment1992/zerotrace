@@ -1,0 +1,62 @@
+namespace csvlab
+
+priv fn json_field(mut out:Vec<u8>,field:[u8]) {
+    out.push(34u8)
+    let start=0u64;let hex=b"0123456789abcdef"
+    for i in 0u64..field.len {
+        let c=field[i]
+        if c<32u8||c==34u8||c==92u8 {
+            if i>start {out.push_bytes(field[start..i])}
+            out.push(92u8)
+            match c {
+                34u8=>out.push(34u8),
+                92u8=>out.push(92u8),
+                8u8=>out.push(98u8),
+                9u8=>out.push(116u8),
+                10u8=>out.push(110u8),
+                12u8=>out.push(102u8),
+                13u8=>out.push(114u8),
+                _=>{out.push_bytes(b"u00");out.push(hex[(c>>4u8).to_u64()]);out.push(hex[(c&15u8).to_u64()])},
+            }
+            start=i+1u64
+        }
+    }
+    if start<field.len {out.push_bytes(field[start..field.len])}
+    out.push(34u8)
+}
+
+@export("table_to_json")
+pub fn table_to_json(input:[u8],delimiter:u32,mut out:[u8]) -> i32 {
+    if input.len>8_388_608u64||out.len<2u64||out.len>26_214_400u64||(delimiter!=9u32&&delimiter!=44u32&&delimiter!=59u32) {return -2}
+    let opts=csv.Options {delimiter:delimiter.to_u8(),strict_quotes:true,max_field_bytes:8_388_608u64,max_fields_per_row:512u64,track_lines:false}
+    let cur=csv.Cursor.new(csv.bom_len(input),1u64)
+    let rec=csv.OwnedRecord.new()
+    let bytes:Vec<u8>=Vec.with_capacity_u8(if input.len+512u64<out.len {input.len+512u64}else{out.len})
+    bytes.push(91u8)
+    let rows=0u64;let maxcols=0u64
+    while true {
+        let r:Result<Option<csv.Row>,csv.Error>=try {.Ok(cur.next_record(input,opts,mut rec)?)}catch{e=>.Err(e)}
+        match r {
+            .Err(_)=>return -1,
+            .Ok(.None)=>break,
+            .Ok(.Some(_))=>{},
+        }
+        let cols=if rec.len()==0u64 {1u64}else{rec.len()}
+        rows+=1u64
+        if cols>maxcols {maxcols=cols}
+        if rows>50_000u64||maxcols>512u64||rows*maxcols>250_000u64 {return -2}
+        if rows>1u64 {bytes.push(44u8)}
+        bytes.push(91u8)
+        for k in 0u64..cols {
+            if k>0u64 {bytes.push(44u8)}
+            json_field(mut bytes,rec.field(k))
+            if bytes.len()>out.len {return -3}
+        }
+        bytes.push(93u8)
+        if bytes.len()+1u64>out.len {return -3}
+    }
+    bytes.push(93u8)
+    if bytes.len()>out.len {return -3}
+    let _=std.slice.copy_bytes(mut out[0..bytes.len()],bytes.view_of())
+    bytes.len().to_i32()
+}

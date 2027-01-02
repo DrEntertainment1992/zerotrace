@@ -65,24 +65,27 @@ async function writeXlsx(rows){
 }
 const mime={CSV:'text/csv;charset=utf-8',TSV:'text/tab-separated-values;charset=utf-8',JSON:'application/json',XLSX:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',ZIP:'application/zip'};
 const safeName=s=>s.replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_').slice(0,100)||'file';
-export async function convertData({input,type,target,name,remaining=100*MiB,zipCodec=null}){
+export async function convertData({input,type,target,name,remaining=100*MiB,zipCodec=null,csvCodec=null}){
  const b=new Uint8Array(input),base=safeName(name.replace(/\.[^.]+$/,''));
  if(type==='ZIP'&&target==='Извлечь'){
   const files=unpackZip(b,{limit:Math.min(remaining,60*MiB),maxEntries:100,codec:zipCodec});let seen=new Set();if(!files.length)throw Error('ZIP не содержит файлов');
   return files.map((f,i)=>{let n=safeName(f.name.split('/').pop());if(seen.has(n.toLowerCase()))n=(i+1)+'-'+n;while(seen.has(n.toLowerCase()))n='_'+n;seen.add(n.toLowerCase());return {name:n,bytes:f.bytes,mime:'application/octet-stream',metadata:{kind:'archive',note:'Путь в ZIP: '+f.name+' · CRC32 проверен'}}});
  }
- let sheets;
+ let sheets,nativeTable=null;
  if(type==='XLSX')sheets=await readXlsx(b);
  else if(type==='JSON')sheets=[{rows:parseJSON(decode(b))}];
- else if(type==='TSV'||type==='CSV')sheets=[{rows:parseCSV(decode(b),type==='TSV'?'\t':undefined)}];
+ else if(type==='TSV'||type==='CSV'){const source=decode(b),sep=type==='TSV'?'\t':delimiter(source);
+  if(csvCodec)try{nativeTable=csvCodec.parse(b,source,sep)}catch{nativeTable=null}
+  sheets=[{rows:nativeTable?nativeTable.rows:parseCSV(source,sep)}];
+ }
  else throw Error('Неподдерживаемый тип таблицы');
  const output=[];let total=0;
  for(let i=0;i<sheets.length;i++){
   const {name:sheet,rows,formulas=0}=sheets[i],dimensions=shape(rows);
-  let bytes;if(target==='XLSX')bytes=await writeXlsx(rows);else if(target==='JSON')bytes=encode(JSON.stringify(rows));else if(target==='CSV'||target==='TSV')bytes=encode(serializeCSV(rows,target==='TSV'?'\t':','));else throw Error('Неизвестный формат таблицы');
+  let bytes;if(target==='XLSX')bytes=await writeXlsx(rows);else if(target==='JSON')bytes=nativeTable?nativeTable.json:encode(JSON.stringify(rows));else if(target==='CSV'||target==='TSV')bytes=encode(serializeCSV(rows,target==='TSV'?'\t':','));else throw Error('Неизвестный формат таблицы');
   total+=bytes.length;if(total>remaining)throw Error('Результаты превышают предел');
   const suffix=sheets.length>1?'-'+(i+1)+'-'+safeName(sheet):'';
-  output.push({name:base+suffix+'.'+target.toLowerCase(),bytes,mime:mime[target],metadata:{kind:'table',...dimensions,note:(sheet?'Лист: '+sheet+'. ':'')+'Только значения; форматирование и формулы не переносятся.'+(formulas?' Сохранённые результаты формул: '+formulas+'.':'')}});
+  output.push({name:base+suffix+'.'+target.toLowerCase(),bytes,mime:mime[target],metadata:{kind:'table',...dimensions,...(nativeTable?{engine:'blood-csv'}:{}),note:(nativeTable?'Blood: проверены все исходные строковые значения. ':'')+(sheet?'Лист: '+sheet+'. ':'')+'Только значения; форматирование и формулы не переносятся.'+(formulas?' Сохранённые результаты формул: '+formulas+'.':'')}});
  }
  return output;
 }
