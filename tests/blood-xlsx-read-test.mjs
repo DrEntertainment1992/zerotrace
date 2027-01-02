@@ -56,7 +56,7 @@ test('actual worker reads native XLSX and then uses native TSV writer',async()=>
  const originalFetch=globalThis.fetch,originalSelf=globalThis.self;let result;
  try{
   globalThis.fetch=async url=>new Response(await fs.readFile(new URL(url)),{status:200});globalThis.self={postMessage(v){result=v}};
-  await import('../data-worker.js?v=0215');
+  await import('../data-worker.js?v=0216');
   const input=c.write(Array.from({length:12000},(_,i)=>['строка '+i,'000123',i]));assert(input.length>=32768);
   await self.onmessage({data:{input:input.buffer,type:'XLSX',target:'TSV',name:'data.xlsx'}});assert.equal(result.results[0].metadata.reader,'blood-xlsx');assert.equal(result.results[0].metadata.writer,'blood-csv');
  }finally{globalThis.fetch=originalFetch;globalThis.self=originalSelf}

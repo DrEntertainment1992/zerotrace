@@ -72,8 +72,12 @@ function docxP(s,level=0){
  const parts=String(s).split(/(\n|\t)/).map(v=>v==='\n'?'<w:br/>':v==='\t'?'<w:tab/>':'<w:t xml:space="preserve">'+xmlEscape(v)+'</w:t>').join('');
  const size=level?Math.max(28,44-4*level):0;return '<w:p>'+(level?'<w:pPr><w:spacing w:before="180" w:after="120"/><w:outlineLvl w:val="'+(level-1)+'"/></w:pPr>':'')+'<w:r>'+(level?'<w:rPr><w:b/><w:sz w:val="'+size+'"/></w:rPr>':'')+parts+'</w:r></w:p>';
 }
+function docxTable(b){
+ const cols=b.rows.reduce((max,r)=>Math.max(max,r.length),1),grid='<w:tblGrid>'+Array.from({length:cols},()=>'<w:gridCol w:w="'+Math.max(1,Math.floor(9638/cols))+'"/>').join('')+'</w:tblGrid>';
+ return '<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/><w:tblBorders>'+['top','left','bottom','right','insideH','insideV'].map(k=>'<w:'+k+' w:val="single" w:sz="4" w:color="AAAAAA"/>').join('')+'</w:tblBorders></w:tblPr>'+grid+b.rows.map(row=>'<w:tr>'+(row.length<cols?'<w:trPr><w:gridAfter w:val="'+(cols-row.length)+'"/></w:trPr>':'')+row.map(c=>'<w:tc><w:tcPr><w:tcW w:w="0" w:type="auto"/></w:tcPr>'+docxP(c)+'</w:tc>').join('')+'</w:tr>').join('')+'</w:tbl>';
+}
 export function makeDocx(blocks){
- const body=blocks.map(b=>b.kind==='p'?docxP(b.text,b.level):'<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/><w:tblBorders>'+['top','left','bottom','right','insideH','insideV'].map(k=>'<w:'+k+' w:val="single" w:sz="4" w:color="AAAAAA"/>').join('')+'</w:tblBorders></w:tblPr>'+b.rows.map(row=>'<w:tr>'+row.map(c=>'<w:tc><w:tcPr><w:tcW w:w="0" w:type="auto"/></w:tcPr>'+docxP(c)+'</w:tc>').join('')+'</w:tr>').join('')+'</w:tbl>').join('');
+ const body=blocks.map(b=>b.kind==='p'?docxP(b.text,b.level):docxTable(b)).join('');
  const head='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
  const parts={
  '[Content_Types].xml':head+'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
@@ -81,11 +85,13 @@ export function makeDocx(blocks){
  'word/document.xml':head+'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'+body+'<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134"/></w:sectPr></w:body></w:document>'
  };return packZip(Object.entries(parts).map(([name,value])=>({name,bytes:enc(value)})));
 }
-export async function convertDocument({input,type,target,name,remaining=100*MiB}){
+export async function convertDocument({input,type,target,name,remaining=100*MiB,docxWriter=null}){
  const raw=new Uint8Array(input),base=(name.replace(/\.[^.]+$/,'')||'document').replace(/[\\/:*?"<>|\x00-\x1f]/g,'_').slice(0,100);
  let doc;if(type==='DOCX')doc=parseDocx(raw);else if(type==='HTML')doc=parseHtml(raw);else if(type==='TXT'){doc={blocks:validate(text(raw).replaceAll('\r\n','\n').replaceAll('\r','\n').split('\n').map(s=>para(s))),ignored:0}}else throw Error('Неизвестный формат документа');
- const {blocks,ignored}=doc;let bytes,mime;
- if(target==='TXT'){bytes=enc(plainDoc(blocks));mime='text/plain;charset=utf-8'}else if(target==='HTML'){bytes=enc(htmlDoc(blocks));mime='text/html;charset=utf-8'}else if(target==='DOCX'){bytes=makeDocx(blocks);mime='application/vnd.openxmlformats-officedocument.wordprocessingml.document'}else throw Error('Неизвестный формат');
+ const {blocks,ignored}=doc;let bytes,mime,native=false;
+ if(target==='TXT'){bytes=enc(plainDoc(blocks));mime='text/plain;charset=utf-8'}else if(target==='HTML'){bytes=enc(htmlDoc(blocks));mime='text/html;charset=utf-8'}else if(target==='DOCX'){
+  if(docxWriter&&['TXT','HTML'].includes(type))try{const codec=typeof docxWriter==='function'?await docxWriter():docxWriter;if(codec){bytes=type==='TXT'?codec.writeText(raw,blocks):codec.writeBlocks(blocks);native=true}}catch{}
+  if(!native)bytes=makeDocx(blocks);mime='application/vnd.openxmlformats-officedocument.wordprocessingml.document'}else throw Error('Неизвестный формат');
  if(bytes.length>remaining)throw Error('Результат превышает предел');
- return [{name:base+'.'+target.toLowerCase(),bytes,mime,metadata:{kind:'document',note:'Текст и базовая структура: абзацы, заголовки, таблицы. Изображения, точное оформление, ссылки и макросы не переносятся.'+(ignored?' Пропущены нетекстовые или дополнительные элементы: '+ignored+'.':'')}}];
+ return [{name:base+'.'+target.toLowerCase(),bytes,mime,metadata:{kind:'document',...(native?{engine:'blood-docx-write'}:{}),note:(native?'Blood: DOCX создан и проверен. ':'')+'Текст и базовая структура: абзацы, заголовки, таблицы. Изображения, точное оформление, ссылки и макросы не переносятся.'+(ignored?' Пропущены нетекстовые или дополнительные элементы: '+ignored+'.':'')}}];
 }

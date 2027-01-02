@@ -1,10 +1,10 @@
-import {openZip} from '../../zip-core.js?v=0215';
+import {openZip} from '../../zip-core.js?v=0216';
 const MiB=1048576,MAX=8*MiB,fail=()=>{throw Error('Blood DOCX: неподдерживаемая структура документа')};
 export const DOCX_HASH='09bab689b7af6f1c76bb62fa94e00b1e12248190cb7c31fe952a6ba8e4d022f6';
 const WORD=new Set(['http://schemas.openxmlformats.org/wordprocessingml/2006/main','http://purl.oclc.org/ooxml/wordprocessingml/main']);
 const dec=new TextDecoder('utf-8',{fatal:true});
 const propRoots=new Set(['pPr','rPr','tblPr','tblGrid','trPr','tcPr','sectPr']);
-const props=new Set(('pStyle outlineLvl numPr ilvl numId spacing ind jc keepNext keepLines pageBreakBefore widowControl contextualSpacing bidi snapToGrid suppressLineNumbers suppressAutoHyphens textAlignment rPr rStyle rFonts b bCs i iCs u strike dstrike color highlight sz szCs lang noProof vanish webHidden smallCaps caps vertAlign position kern rtl cs shd fitText tblStyle tblW tblLook tblLayout tblInd tblCellMar tblBorders tblpPr tblOverlap gridCol trHeight cantSplit tblHeader tcW gridSpan vMerge hMerge vAlign tcBorders tcMar top bottom left right start end insideH insideV headerReference footerReference pgSz pgMar cols col docGrid titlePg pgNumType type paperSrc lnNumType pgBorders').split(' '));
+const props=new Set(('pStyle outlineLvl numPr ilvl numId spacing ind jc keepNext keepLines pageBreakBefore widowControl contextualSpacing bidi snapToGrid suppressLineNumbers suppressAutoHyphens textAlignment rPr rStyle rFonts b bCs i iCs u strike dstrike color highlight sz szCs lang noProof vanish webHidden smallCaps caps vertAlign position kern rtl cs shd fitText tblStyle tblW tblLook tblLayout tblInd tblCellMar tblBorders tblpPr tblOverlap gridCol gridBefore gridAfter trHeight cantSplit tblHeader tcW gridSpan vMerge hMerge vAlign tcBorders tcMar top bottom left right start end insideH insideV headerReference footerReference pgSz pgMar cols col docGrid titlePg pgNumType type paperSrc lnNumType pgBorders').split(' '));
 function entities(s){
  if(s.includes('\r')||s.includes(']]>')||/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/u.test(s))fail();
  if(!s.includes('&'))return s;
@@ -115,4 +115,4 @@ export async function makeBloodDOCX(bytes){
   return [{name:base+'.txt',bytes,mime:'text/plain;charset=utf-8',metadata:{kind:'document',engine:'blood-docx',note:'Blood: текст DOCX прочитан и проверен. Текст и базовая структура: абзацы, заголовки, таблицы. Изображения, точное оформление, ссылки и макросы не переносятся.'+(ignored?' Пропущены нетекстовые или дополнительные элементы: '+ignored+'.':'')}}];
  },get heapBytes(){return e.memory.buffer.byteLength}};
 }
-export async function loadBloodDOCX(){try{const r=await fetch(new URL('./docx.wasm?v=0215',import.meta.url),{credentials:'same-origin'});if(!r.ok)return null;return await makeBloodDOCX(await r.arrayBuffer())}catch{return null}}
+export async function loadBloodDOCX(){try{const r=await fetch(new URL('./docx.wasm?v=0216',import.meta.url),{credentials:'same-origin'});if(!r.ok)return null;return await makeBloodDOCX(await r.arrayBuffer())}catch{return null}}

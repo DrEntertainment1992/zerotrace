@@ -1,0 +1,156 @@
+namespace docxwritelab
+
+// Native writer for the same minimal OOXML package as the existing writer.
+priv fn decimal(mut out:Vec<u8>,n:u64) {
+    let digits=[0u8;20];let k=0u64;let v=n
+    while true {digits[k]=(v%10u64).to_u8()+48u8;k+=1u64;v/=10u64;if v==0u64 {break}}
+    while k>0u64 {k-=1u64;out.push(digits[k])}
+}
+priv fn read32(b:[u8],p:u64) -> u64 {
+    b[p].to_u64()|(b[p+1u64].to_u64()<<8u64)|(b[p+2u64].to_u64()<<16u64)|(b[p+3u64].to_u64()<<24u64)
+}
+priv fn word_text(mut out:Vec<u8>,s:[u8]) -> bool {
+    out.push_bytes(b"<w:t xml:space=\"preserve\">")
+    let start=0u64
+    for i in 0u64..s.len {
+        let c=s[i]
+        if c<32u8&&c!=9u8&&c!=10u8 {return false}
+        if c==38u8||c==60u8||c==62u8||c==34u8||c==39u8 {
+            if i>start {out.push_bytes(s[start..i])}
+            match c {38u8=>out.push_bytes(b"&amp;"),60u8=>out.push_bytes(b"&lt;"),62u8=>out.push_bytes(b"&gt;"),34u8=>out.push_bytes(b"&quot;"),_=>out.push_bytes(b"&apos;")}
+            start=i+1u64
+        }
+    }
+    if start<s.len {out.push_bytes(s[start..s.len])}
+    out.push_bytes(b"</w:t>");true
+}
+priv fn word_para(mut out:Vec<u8>,s:[u8],level:u64) -> bool {
+    if level>6u64 {return false}
+    out.push_bytes(b"<w:p>")
+    if level>0u64 {
+        out.push_bytes(b"<w:pPr><w:spacing w:before=\"180\" w:after=\"120\"/><w:outlineLvl w:val=\"");decimal(mut out,level-1u64);out.push_bytes(b"\"/></w:pPr>")
+    }
+    out.push_bytes(b"<w:r>")
+    if level>0u64 {
+        let size=44u64-4u64*level
+        out.push_bytes(b"<w:rPr><w:b/><w:sz w:val=\"");decimal(mut out,if size<28u64 {28u64}else{size});out.push_bytes(b"\"/></w:rPr>")
+    }
+    let start=0u64
+    for i in 0u64..s.len {
+        if s[i]==9u8||s[i]==10u8 {
+            if !word_text(mut out,s[start..i]) {return false}
+            if s[i]==9u8 {out.push_bytes(b"<w:tab/>")}else{out.push_bytes(b"<w:br/>")}
+            start=i+1u64
+        }
+    }
+    if !word_text(mut out,s[start..s.len]) {return false}
+    out.push_bytes(b"</w:r></w:p>");out.len()<=24_000_000u64
+}
+priv fn word_head(mut out:Vec<u8>) {
+    out.push_bytes(b"<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>")
+}
+priv fn word_tail(mut out:Vec<u8>) {
+    out.push_bytes(b"<w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/><w:pgMar w:top=\"1134\" w:right=\"1134\" w:bottom=\"1134\" w:left=\"1134\"/></w:sectPr></w:body></w:document>")
+}
+priv fn frame_xml(input:[u8]) -> Option<Vec<u8>> {
+    if input.len<4u64||input.len>10_485_760u64 {return .None}
+    let count=read32(input,0u64)
+    if count==0u64||count>20_000u64 {return .None}
+    let out:Vec<u8>=Vec.with_capacity_u8(input.len+count*32u64+4096u64)
+    word_head(mut out)
+    let p=4u64;let cells=0u64;let rows_total=0u64
+    for _ in 0u64..count {
+        if p>=input.len {return .None}
+        let kind=input[p];p+=1u64
+        if kind==0u8 {
+            if p+5u64>input.len {return .None}
+            let level=input[p].to_u64();let len=read32(input,p+1u64);p+=5u64
+            if len>input.len-p||!word_para(mut out,input[p..p+len],level) {return .None}
+            p+=len
+        }else if kind==1u8 {
+            if p+4u64>input.len {return .None}
+            let rows=read32(input,p);p+=4u64;rows_total+=rows;if rows_total>50_000u64 {return .None}
+            // Determine grid width before writing cells. No row value is
+            // changed; shorter rows explicitly record omitted trailing cells.
+            let look=p;let cols=1u64
+            for _ in 0u64..rows {
+                if look+4u64>input.len {return .None}
+                let width=read32(input,look);look+=4u64
+                if width>512u64 {return .None};if width>cols {cols=width}
+                for _ in 0u64..width {
+                    if look+4u64>input.len {return .None}
+                    let len=read32(input,look);look+=4u64;if len>input.len-look {return .None};look+=len
+                }
+            }
+            out.push_bytes(b"<w:tbl><w:tblPr><w:tblW w:w=\"0\" w:type=\"auto\"/><w:tblBorders><w:top w:val=\"single\" w:sz=\"4\" w:color=\"AAAAAA\"/><w:left w:val=\"single\" w:sz=\"4\" w:color=\"AAAAAA\"/><w:bottom w:val=\"single\" w:sz=\"4\" w:color=\"AAAAAA\"/><w:right w:val=\"single\" w:sz=\"4\" w:color=\"AAAAAA\"/><w:insideH w:val=\"single\" w:sz=\"4\" w:color=\"AAAAAA\"/><w:insideV w:val=\"single\" w:sz=\"4\" w:color=\"AAAAAA\"/></w:tblBorders></w:tblPr><w:tblGrid>")
+            for _ in 0u64..cols {out.push_bytes(b"<w:gridCol w:w=\"");decimal(mut out,9638u64/cols);out.push_bytes(b"\"/>")}
+            out.push_bytes(b"</w:tblGrid>")
+            for _ in 0u64..rows {
+                if p+4u64>input.len {return .None}
+                let n=read32(input,p);p+=4u64;cells+=n;if cells>250_000u64 {return .None}
+                out.push_bytes(b"<w:tr>")
+                if n<cols {out.push_bytes(b"<w:trPr><w:gridAfter w:val=\"");decimal(mut out,cols-n);out.push_bytes(b"\"/></w:trPr>")}
+                for _ in 0u64..n {
+                    if p+4u64>input.len {return .None}
+                    let len=read32(input,p);p+=4u64
+                    if len>input.len-p {return .None}
+                    out.push_bytes(b"<w:tc><w:tcPr><w:tcW w:w=\"0\" w:type=\"auto\"/></w:tcPr>")
+                    if !word_para(mut out,input[p..p+len],0u64) {return .None}
+                    p+=len;out.push_bytes(b"</w:tc>")
+                }
+                out.push_bytes(b"</w:tr>")
+                if out.len()>24_000_000u64 {return .None}
+            }
+            out.push_bytes(b"</w:tbl>")
+        }else{return .None}
+        if out.len()>24_000_000u64 {return .None}
+    }
+    if p!=input.len {return .None}
+    word_tail(mut out);if out.len()>24_000_000u64 {return .None};.Some(move out)
+}
+priv fn txt_xml(input:[u8]) -> Option<Vec<u8>> {
+    if input.len>8_388_608u64 {return .None}
+    let out:Vec<u8>=Vec.with_capacity_u8(input.len+4096u64)
+    word_head(mut out)
+    let start=if input.len>=3u64&&input[0u64]==239u8&&input[1u64]==187u8&&input[2u64]==191u8 {3u64}else{0u64}
+    let p=start;let count=1u64
+    while p<input.len {
+        if input[p]==10u8||input[p]==13u8 {
+            if !word_para(mut out,input[start..p],0u64) {return .None}
+            count+=1u64;if count>20_000u64 {return .None}
+            if input[p]==13u8&&p+1u64<input.len&&input[p+1u64]==10u8 {p+=1u64}
+            start=p+1u64
+        }
+        p+=1u64
+    }
+    if !word_para(mut out,input[start..input.len],0u64) {return .None}
+    word_tail(mut out);if out.len()>24_000_000u64 {return .None};.Some(move out)
+}
+priv fn doc_package(doc:[u8]) -> Vec<u8> fails {zip.Error} {
+    let a=zip.Archive.new()
+    a.put("[Content_Types].xml",b"<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>",.Deflated)?
+    a.put("_rels/.rels",b"<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>",.Deflated)?
+    a.put("word/document.xml",doc,.Deflated)?
+    zip.Archive.to_bytes(a)
+}
+priv fn write_doc(input:[u8],mut out:[u8],plain:bool) -> i32 {
+    if out.len<256u64||out.len>26_214_400u64 {return -2}
+    let r=if plain {txt_xml(input)}else{frame_xml(input)}
+    match move r {
+        .None=>-1,
+        .Some(doc)=>{
+            let result:Result<Vec<u8>,zip.Error>=try {.Ok(doc_package(doc.view_of())?)}catch{e=>.Err(e)}
+            match move result {
+                .Err(_)=>-1,
+                .Ok(bytes)=>{
+                    if bytes.len()>out.len {return -3}
+                    let n=bytes.len().to_i32();let _=std.slice.copy_bytes(mut out[0..bytes.len()],bytes.view_of());n
+                },
+            }
+        },
+    }
+}
+@export("txt_to_docx")
+pub fn txt_to_docx(input:[u8],mut out:[u8]) -> i32 {write_doc(input,mut out,true)}
+@export("blocks_to_docx")
+pub fn blocks_to_docx(input:[u8],mut out:[u8]) -> i32 {write_doc(input,mut out,false)}
