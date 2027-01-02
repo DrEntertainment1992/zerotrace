@@ -1,0 +1,7 @@
+# Blood ICO → raster (V0.19.9)
+Upstream anomalyco/blood v0.0.30, commit c28f09053cb2fdabfd3bd6ee6aa8222ad3614309. MIT; see ../LICENSE and notices. No upstream codec algorithms modified. Native Blood directly decodes the ICO payload: single embedded PNG8 (Gray/GrayAlpha/RGB/RGBA) or bottom-up BITMAPINFOHEADER BI_RGB with 1/4/8/24/32 bpp and complete 1-bit AND mask. DIB pixel/alpha decoding implemented in main.blood. 32-bit ambiguous all-zero alpha or conflicts with AND mask remain on original converter. PNG/TIFF8/WebP VP8L preserve decoded samples, JPEG 4:4:4 at 90% flattens against white and verifies score. ICC/DPI, ambiguous metadata, multiple icon entries, unsupported structures, other quality settings and explicit resizing remain on the existing path. JavaScript independently verifies source PNG rows or DIB colors/AND/alpha, output PNG samples or TIFF strips, WebP roundtrip, JPEG dimensions/metadata/quality. Input ≤8 MiB / 256×256.
+Build workspace: put icodecode beside src/pkg/image; copy zerotrace_fast_tiff.blood and zerotrace_still_bridge.blood there, remove only test-only verify dependency. Workspace { members: ["icodecode", "src/pkg/image"] }. From icodecode:
+```
+blood build icodecodelab --target wasm32-unknown-unknown --emit cdylib --release --opt 3 --offline -o icodecode.wasm
+```
+Blood 0.0.30 / LLVM19.1.7; see ../SOURCE.md. Binary 764808 bytes, SHA-256 f8ea04a3d267870f22f25df4a3acd8b42f95ef67e69136289a4a492058868aad. No imports.
