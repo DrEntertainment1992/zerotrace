@@ -22,7 +22,7 @@ function refuse(s){throw Error('Blood TIFF16: '+s)}
 export function eligibleTIFF16(file,type,target,options={},policy={}){
  return options.disableBlood!==true&&type==='PNG'&&target==='TIFF'&&file.size>0&&file.size<=8*MiB&&!options.resize&&!options.pdfIcc&&!options.dpiOverride&&policy.maxPixels>=MAX;
 }
-function verifyICC(icc){
+export function verifyICC(icc){
  if(!icc)return;
  if(icc.length<132||view(icc).getUint32(0)!==icc.length||ascii(icc,16,4)!=='RGB '||ascii(icc,36,4)!=='acsp'||![2,4].includes(icc[8])||!['mntr','scnr','spac'].includes(ascii(icc,12,4))||!['XYZ ','Lab '].includes(ascii(icc,20,4)))refuse('неподходящий ICC');
  const d=view(icc),n=d.getUint32(128);if(n>4096||132+12*n>icc.length)refuse('таблица ICC повреждена');

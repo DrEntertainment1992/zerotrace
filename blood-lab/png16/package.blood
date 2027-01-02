@@ -1,0 +1,6 @@
+Package {
+    name: "png16lab"
+    caps: []
+    deps: [Dep { name: "image", source: .Path { path: "../src/pkg/image" } }]
+    ffi: Ffi { symbols: ["tiff16_to_png"] }
+}

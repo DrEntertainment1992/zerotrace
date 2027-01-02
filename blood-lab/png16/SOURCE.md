@@ -1,0 +1,7 @@
+# Blood PNG16 (V0.18.3)
+Upstream anomalyco/blood v0.0.30, commit c28f09053cb2fdabfd3bd6ee6aa8222ad3614309. MIT; see ../LICENSE and notices. No upstream codec changes: the local build workspace drops only the test-only verify dependency. Native wrapper calls image.tiff_decode_16 and image.png_encode_16. JavaScript independently checks TIFF structural ranges, straight alpha, lossless unsigned sample layout, ICC, physical DPI, rows and predictor when verifying the actual PNG. Supported inputs: single-page TIFF 6.0, chunky RGB, RGBA, gray, gray+alpha, uncompressed or Deflate strips, predictor 1/2, both endian orders. A valid compatible RGB ICC is carried byte-for-byte; no color space guess. PNG pHYs rounds absolute DPI to pixels/metre. Other TIFF layouts are not claimed supported by this route. Hard input 24 MiB / 4 MP, existing device budget and queue result limit still apply. Original unchanged, no server.
+Build workspace: put this wrapper at png16, pinned source image package at ../src/pkg/image. workspace.blood at common parent: Workspace { members: ["png16", "src/pkg/image"] }. Build from png16:
+```
+blood build png16lab --target wasm32-unknown-unknown --emit cdylib --release --opt 3 --offline -o png16.wasm
+```
+Compiler/toolchain details: ../SOURCE.md, Blood 0.0.30 / LLVM19.1.7. Binary 250530 bytes, SHA-256 f2aa2b4289cd42a749cfe4edcd5a10f0c9de04045f19eaaac42f261abfaeb3c6. No imports. Early compiler/codec remains unaudited independently; do not broaden resource limits without measurements.
