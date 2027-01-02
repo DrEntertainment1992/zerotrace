@@ -232,16 +232,21 @@ priv fn checked16(bytes:[u8],idat:[u8],icc:[u8],w:u32,h:u32,channels:u32,pw:u32,
         let mask:Vec<u8>=Vec.with_capacity_u8(0u64)
         return write_pdf(color,mask,icc,w,h,ch,false,pw,ph,16u32)
     }
+    split16_pdf(img,icc,w,h,channels,pw,ph)
+}
+priv fn split16_pdf(img:view image.Image16,icc:[u8],w:u32,h:u32,channels:u32,pw:u32,ph:u32) -> Vec<u8> {
+    let has_alpha=channels==2u32||channels==4u32
+    let ch=if channels<=2u32 {1u32}else{3u32}
     // PNG Sub predictor works on bytes, not u16 values. Keep both bytes
     // of every sample in network order and split straight alpha exactly.
     let wu=w.to_u64();let hu=h.to_u64();let c=ch.to_u64();let n=channels.to_u64()
     let stride=wu*c*2u64+1u64;let astride=wu*2u64+1u64
     let rgb:Vec<u8>=Vec.filled(stride*hu,0u8)
-    let alpha:Vec<u8>=Vec.filled(astride*hu,0u8)
+    let alpha:Vec<u8>=Vec.filled(if has_alpha {astride*hu}else{0u64},0u8)
     {
         let src=img.samples.view_of();let dst=rgb.view_of_mut();let a=alpha.view_of_mut()
         for y in 0u64..hu {
-            dst[y*stride]=1u8;a[y*astride]=1u8
+            dst[y*stride]=1u8;if has_alpha {a[y*astride]=1u8}
             let last=[0u8;6];let la=[0u8;2]
             for x in 0u64..wu {
                 let p=(y*wu+x)*n
@@ -250,18 +255,39 @@ priv fn checked16(bytes:[u8],idat:[u8],icc:[u8],w:u32,h:u32,channels:u32,pw:u32,
                     let j=k*2u64;let q=y*stride+1u64+x*c*2u64+j
                     dst[q]=high.wrapping_sub(last[j]);dst[q+1u64]=low.wrapping_sub(last[j+1u64]);last[j]=high;last[j+1u64]=low
                 }
-                let av=src[p+n-1u64];let ah=(av>>8u16).to_u8();let al=(av&255u16).to_u8();let q=y*astride+1u64+x*2u64
-                a[q]=ah.wrapping_sub(la[0]);a[q+1u64]=al.wrapping_sub(la[1]);la[0]=ah;la[1]=al
+                if has_alpha {let av=src[p+n-1u64];let ah=(av>>8u16).to_u8();let al=(av&255u16).to_u8();let q=y*astride+1u64+x*2u64
+                a[q]=ah.wrapping_sub(la[0]);a[q+1u64]=al.wrapping_sub(la[1]);la[0]=ah;la[1]=al}
             }
         }
     }
-    let color=image.png.compress_rows(move rgb);let mask=image.png.compress_rows(move alpha)
-    write_pdf(color,mask,icc,w,h,ch,true,pw,ph,16u32)
+    let color=image.png.compress_rows(move rgb);let mask=if has_alpha {image.png.compress_rows(move alpha)}else{Vec.with_capacity_u8(0u64)}
+    write_pdf(color,mask,icc,w,h,ch,has_alpha,pw,ph,16u32)
 }
 @export("png16_to_pdf")
 pub fn png16_to_pdf(bytes:[u8],idat:[u8],icc:[u8],w:u32,h:u32,ch:u32,pw:u32,ph:u32,mut out:[u8]) -> i32 {
     if bytes.len<33u64||bytes.len>8_388_608u64||idat.len>bytes.len||icc.len>8_388_608u64||w==0u32||h==0u32||w.to_u64()*h.to_u64()>4_000_000u64||ch<1u32||ch>4u32||pw<100u32||ph<100u32||pw>14_400_000u32||ph>14_400_000u32 {return -2}
     let r:Result<Vec<u8>,image.Error> = try {.Ok(checked16(bytes,idat,icc,w,h,ch,pw,ph)?)}catch{e=>.Err(e)}
+    match move r {
+        .Ok(pdf)=> {
+            if pdf.len()>out.len {return -3}
+            let n=pdf.len().to_i32()
+            let _=std.slice.copy_bytes(mut out[0..pdf.len()],pdf.view_of())
+            n
+        },
+        .Err(_)=>-1,
+    }
+}
+
+
+priv fn tiff16_checked(bytes:[u8],icc:[u8],w:u32,h:u32,channels:u32,pw:u32,ph:u32) -> Vec<u8> fails { image.Error } {
+    let img=image.tiff_decode_16(bytes,image.Caps {max_pixels:4_000_000})?
+    if img.width!=w||img.height!=h||img.color.channels().to_u32()!=channels {fail image.Error.Malformed}
+    split16_pdf(img,icc,w,h,channels,pw,ph)
+}
+@export("tiff16_to_pdf")
+pub fn tiff16_to_pdf(bytes:[u8],icc:[u8],w:u32,h:u32,ch:u32,pw:u32,ph:u32,mut out:[u8]) -> i32 {
+    if bytes.len<14u64||bytes.len>25_165_824u64||icc.len>8_388_608u64||w==0u32||h==0u32||w.to_u64()*h.to_u64()>4_000_000u64||ch<1u32||ch>4u32||pw<100u32||ph<100u32||pw>14_400_000u32||ph>14_400_000u32 {return -2}
+    let r:Result<Vec<u8>,image.Error> = try {.Ok(tiff16_checked(bytes,icc,w,h,ch,pw,ph)?)}catch{e=>.Err(e)}
     match move r {
         .Ok(pdf)=> {
             if pdf.len()>out.len {return -3}

@@ -2,5 +2,5 @@ Package {
  name: "pngpdflab"
  caps: []
  deps: [Dep { name: "image", source: .Path { path: "../src/pkg/image" } }]
- ffi: Ffi { symbols: ["png_to_pdf", "raster_to_pdf", "still_to_pdf", "png16_to_pdf"] }
+ ffi: Ffi { symbols: ["png_to_pdf", "raster_to_pdf", "still_to_pdf", "png16_to_pdf", "tiff16_to_pdf"] }
 }

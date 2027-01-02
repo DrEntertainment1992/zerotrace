@@ -1,5 +1,6 @@
 import {checkTIFF16Input} from '../tiff16/core.mjs?v=0194';
 import {checkTIFF8Input} from '../tiff8/core.mjs?v=0195';
+import {checkTIFFInput,strip} from '../png16/core.mjs?v=0185';
 import {checkPNG8Input} from '../png8/core.mjs?v=0185';
 import {checkStillJPEG,verifyStillRGBA} from '../stilljpeg/core.mjs?v=0192';
 import {checkICODInput,verifyICODSource} from '../icodecode/core.mjs?v=0199';
@@ -11,7 +12,7 @@ const fail=s=>{throw Error('Blood raster PDF: '+s)};
 const same=(a,b)=>a===b||!!a&&!!b&&a.length===b.length&&a.every((v,i)=>v===b[i]);
 const round=d=>d?{x:Math.round(d.x*100)/100,y:Math.round(d.y*100)/100}:null;
 const quality=o=>o.quality==null||Math.abs(Number(o.quality)-.9)<1e-8||Number(o.quality)===1;
-export const PNG_PDF_HASH='c59d74de1921c670844af81560c1326cc7cee32ef02fa38db9696aa9b0ba244c';
+export const PNG_PDF_HASH='48e0d96943bbb9c2bf99c8df836269f610340577c04c006222719fce3b9bbd02';
 export async function makeBloodPNGPDF(bytes){
  const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),v=>v.toString(16).padStart(2,'0')).join('');
  if(hash!==PNG_PDF_HASH)fail('неверная контрольная сумма');
@@ -26,10 +27,13 @@ export function eligibleRasterPDF(file,type,target,options={},policy={}){
 }
 export function checkRasterPDF(input,type,policy,options={}){
  if(!quality(options)||options.resize||options.pdfIcc||options.dpiOverride)fail('режим');
- const m=checkPNG8Input(input,type,policy,options),w=m.width,h=m.height,alpha=m.ch===2||m.ch===4,colors=m.ch<=2?1:3;
+ let m;
+ if(type==='TIFF'){try{m=checkPNG8Input(input,type,policy,options)}catch{m={...checkTIFFInput(input,policy,options,16),type}}}
+ else m=checkPNG8Input(input,type,policy,options);
+ const w=m.width,h=m.height,alpha=m.ch===2||m.ch===4,colors=m.ch<=2?1:3;
  const {dpi,pw,ph,actual}=geometry(w,h,m.dpi);
  const retained=Number.isFinite(options.remaining)?Math.max(0,MAX_RESULTS-options.remaining):0;
- if((alpha?40:32)*w*h+input.length+3*(m.icc?.length||0)+32*MiB+retained>policy.budget)fail('лимит памяти');
+ if((m.depth===16?(alpha?64:50):alpha?40:32)*w*h+input.length+3*(m.icc?.length||0)+32*MiB+retained>policy.budget)fail('лимит памяти');
  return {...m,w,h,idat:null,alpha,colors,pw,ph,sourceDpi:m.dpi,dpi,actual};
 }
 export function eligibleStillPDF(file,type,target,options={},policy={}){
@@ -71,7 +75,7 @@ export function nativePNGPDF(e,input,m){
   new Uint8Array(e.memory.buffer,p,input.length).set(input);
   if(len)new Uint8Array(e.memory.buffer,ic,len).set(m.icc);
   if(n)new Uint8Array(e.memory.buffer,z,n).set(m.idat);
-  const bytes=m.idat?(m.depth===16?e.png16_to_pdf:e.png_to_pdf)(p,input.length,z,n,ic,len,m.w,m.h,m.ch,m.pw,m.ph,q,cap):e.raster_to_pdf(p,input.length,ic,len,m.w,m.h,m.ch,m.type==='BMP'?1:2,m.pw,m.ph,q,cap);if(bytes<=0||bytes>cap)fail('кодирование '+bytes);
+  const bytes=m.idat?(m.depth===16?e.png16_to_pdf:e.png_to_pdf)(p,input.length,z,n,ic,len,m.w,m.h,m.ch,m.pw,m.ph,q,cap):m.type==='TIFF'&&m.depth===16?e.tiff16_to_pdf(p,input.length,ic,len,m.w,m.h,m.ch,m.pw,m.ph,q,cap):e.raster_to_pdf(p,input.length,ic,len,m.w,m.h,m.ch,m.type==='BMP'?1:2,m.pw,m.ph,q,cap);if(bytes<=0||bytes>cap)fail('кодирование '+bytes);
   return new Uint8Array(e.memory.buffer,q,bytes).slice();
  }finally{if(q)e.blood_free(q,cap);if(z)e.blood_free(z,n);if(ic)e.blood_free(ic,len);e.blood_free(p,input.length)}
 }
@@ -93,7 +97,7 @@ function verifyXref(pdf,count){
  for(let i=1;i<count;i++){const a=lines[i+2]?.match(/^(\d{10}) 00000 n $/);if(!a||!t.startsWith(i+' 0 obj\n',Number(a[1])))fail('смещение объекта PDF')}
 }
 export async function verifyPNGPDF(bytes,m,reference=null){
- const depth=m.idat?m.depth||8:8,bps=depth/8,count=6+Number(!!m.icc)+Number(m.alpha);verifyXref(bytes,count);
+ const depth=m.depth===16?16:8,bps=depth/8,count=6+Number(!!m.icc)+Number(m.alpha);verifyXref(bytes,count);
  if(new TextDecoder().decode(bytes.subarray(0,8))!==(depth===16?'%PDF-1.5':'%PDF-1.4'))fail('версия PDF');
  const {PDFDocument,PDFRawStream,PDFName,PDFRef,PDFArray,PDFDict}=await import('../../vendor/pdf-lib/pdf-lib.mjs');
  const n=k=>PDFName.of(k),doc=await PDFDocument.load(bytes,{updateMetadata:false,throwOnInvalidObject:true}),ctx=doc.context;
@@ -115,7 +119,21 @@ export async function verifyPNGPDF(bytes,m,reference=null){
  const commands=new TextDecoder().decode(content.getContents()),match=commands.match(/^q\n([\d.]+) 0.000 0.000 ([\d.]+) 0.000 0.000 cm\n\/Im0 Do\nQ\n$/);
  if(!match||Number(match[1])!==m.pw/1000||Number(match[2])!==m.ph/1000)fail('матрица страницы');
  // Independent, bounded PNG unfilter/decompression for original and PDF.
- if(!m.idat){
+ if(!m.idat&&depth===16){
+  if(m.type!=='TIFF')fail('непроверенный источник 16 бит');
+  const c=decodeRows({width:m.w,height:m.h,depth,color:m.colors===1?0:2,interlace:0,list:[{type:'IDAT',data:img.getContents()}]});
+  const a=mask?decodeRows({width:m.w,height:m.h,depth,color:0,interlace:0,list:[{type:'IDAT',data:mask.getContents()}]}):null;
+  const view=b=>new DataView(b.buffer,b.byteOffset,b.byteLength),cv=view(c.raw),av=a?view(a.raw):null,prev=new Uint16Array(m.ch);
+  for(let i=0;i<m.offsets.length;i++){
+   const src=view(strip(m,i)),y0=i*m.rps;
+   for(let y=0;y<Math.min(m.rps,m.h-y0);y++){prev.fill(0);for(let x=0;x<m.w;x++)for(let k=0;k<m.ch;k++){
+    let v=src.getUint16(2*((y*m.w+x)*m.ch+k),m.le);
+    if(m.predictor===2){v=(v+prev[k])&65535;prev[k]=v}
+    const expected=k<m.colors?cv.getUint16((y+y0)*c.stride+1+(x*m.colors+k)*2):av.getUint16((y+y0)*a.stride+1+x*2);
+    if(v!==expected)fail('изменён 16-битный сэмпл TIFF');
+   }}
+  }
+ }else if(!m.idat){
   // Reconstruct from the actual PDF streams and compare directly to BMP
   // palette/BGR or independently inflated TIFF strips, not native decoder output.
   const c=decodeRows({width:m.w,height:m.h,depth:8,color:m.colors===1?0:2,interlace:0,list:[{type:'IDAT',data:img.getContents()}]});
@@ -154,11 +172,11 @@ export async function pilotPNGPDF(input,policy,options={},init,report=()=>{}){
 }
 
 export async function pilotRasterPDF(input,type,policy,options={},init,report=()=>{}){
- const m=checkRasterPDF(input,type,policy,options);report('Blood: '+type+' → PDF без потерь');
+ const m=checkRasterPDF(input,type,policy,options);report('Blood: '+type+' '+m.depth+' бит → PDF без потерь');
  const r=nativePNGPDF(await init('pngpdf'),input,m);
  if(r.length>MAX_RESULTS||r.length>(Number.isFinite(options.remaining)?options.remaining:MAX_RESULTS))fail('лимит результата');
  const v=await verifyPNGPDF(r,m);
- return {bytes:r,mime:'application/pdf',width:m.w,height:m.h,metadata:{sourceDpi:round(m.sourceDpi),outputDpi:round(m.actual),iccPresent:!!m.icc,iccPreserved:m.icc?true:null,profileBytes:m.icc?.length||0,pdfPage:{pageWidth:v.pageWidth,pageHeight:v.pageHeight},sourceDepth:8,engine:'blood-raster-pdf',note:'Blood: '+type+' → PDF без потери цветовых значений и промежуточного PNG. '+(m.alpha?'Прозрачность сохранена отдельной маской SMask. ':'')+'Проверены '+v.samples.toLocaleString('ru-RU')+' цветовых сэмплов, размер и ICC. '+(m.sourceDpi?'Физический DPI сохранён.':'Исходный DPI не задан; размер страницы рассчитан из 96 DPI.')}};
+ return {bytes:r,mime:'application/pdf',width:m.w,height:m.h,depth16:m.depth===16,metadata:{sourceDpi:round(m.sourceDpi),outputDpi:round(m.actual),iccPresent:!!m.icc,iccPreserved:m.icc?true:null,profileBytes:m.icc?.length||0,pdfPage:{pageWidth:v.pageWidth,pageHeight:v.pageHeight},sourceDepth:m.depth,outputDepth:m.depth,engine:m.depth===16?'blood-tiff16-pdf':'blood-raster-pdf',note:'Blood: '+type+' '+m.depth+' бит → PDF без потери цветовых значений и промежуточного PNG. '+(m.alpha?'Прозрачность сохранена отдельной маской SMask. ':'')+'Проверены '+v.samples.toLocaleString('ru-RU')+' цветовых сэмплов, размер и ICC. '+(m.sourceDpi?'Физический DPI сохранён.':'Исходный DPI не задан; размер страницы рассчитан из 96 DPI.')}};
 }
 
 export async function pilotStillPDF(input,type,policy,options={},init,report=()=>{}){
