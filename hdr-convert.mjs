@@ -1,7 +1,7 @@
 // Explicit compatibility conversion for supported 16-bit PNG sources.
 // Keep the strict ordinary ImageMagick path unchanged. Only the user's
 // explicit opt-in permits lower precision and unsupported metadata loss.
-import {prepareJPEG16} from './jpeg16.mjs';
+import {prepareJPEG16} from './jpeg16.mjs?v=0180';
 import {parsePNG,pngICC,chunk} from './png-depth.mjs';
 import {densityChunkData} from './png-exif.mjs';
 import {standardSRGB} from './srgb-reference.js';

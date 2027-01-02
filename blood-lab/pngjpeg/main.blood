@@ -1,0 +1,59 @@
+namespace pngjpeglab
+
+@export("decode_jpeg")
+pub fn decode_jpeg(bytes: [u8], w: u32, h: u32, mut out: [u8]) -> i32 {
+    let result: Result<image.Image, image.Error> = try {
+        .Ok(image.jpeg_decode_with(bytes, image.Caps { max_pixels: 4_000_000 }, image.JpegOptions {})?)
+    } catch { e => .Err(e) }
+    match move result {
+        .Ok(img) => {
+            let pixels = img.pixels.view_of()
+            if img.w != w || img.h != h || pixels.len != out.len { return -2 }
+            let _ = std.slice.copy_bytes(mut out, pixels)
+            0
+        },
+        .Err(_) => -1,
+    }
+}
+
+@export("decode_png")
+pub fn decode_png(bytes: [u8], w: u32, h: u32, mut out: [u8]) -> i32 {
+    let count = w.to_u64() * h.to_u64()
+    if w == 0u32 || h == 0u32 || count > 4_000_000u64 || out.len != 4u64 * count { return -2 }
+    let result: Result<image.Image, image.Error> = try {
+        .Ok(image.png_decode(bytes, image.Caps { max_pixels: 4_000_000 }, .Libpng)?)
+    } catch { e => .Err(e) }
+    match move result {
+        .Ok(img) => {
+            if img.w != w || img.h != h || img.pixels.len() != out.len { return -2 }
+            let _ = std.slice.copy_bytes(mut out, img.pixels.view_of())
+            0
+        },
+        .Err(_) => -1,
+    }
+}
+
+priv fn png_jpeg_checked(bytes: [u8], w: u32, h: u32, quality: u32, subsampling: u32) -> Vec<u8> fails { image.Error } {
+    let img = image.png_decode(bytes, image.Caps { max_pixels: 4_000_000 }, .Libpng)?
+    if img.w != w || img.h != h { fail image.Error.Malformed }
+    let opaque = if image.opaque_fast(img.pixels.view_of()) { move img } else { image.flatten_rgba(img, 0x00ff_ffffu32)? }
+    if subsampling == 1u32 { image.jpeg_encode_420(opaque, quality)? } else { image.jpeg_encode(opaque, quality)? }
+}
+
+@export("png_to_jpeg")
+pub fn png_to_jpeg(bytes: [u8], w: u32, h: u32, quality: u32, subsampling: u32, mut out: [u8]) -> i32 {
+    let count = w.to_u64() * h.to_u64()
+    if w == 0u32 || h == 0u32 || count > 4_000_000u64 || quality < 1u32 || quality > 100u32 || subsampling > 1u32 { return -2 }
+    let result: Result<Vec<u8>, image.Error> = try {
+        .Ok(png_jpeg_checked(bytes, w, h, quality, subsampling)?)
+    } catch { e => .Err(e) }
+    match move result {
+        .Ok(jpg) => {
+            if jpg.len() > out.len { return -3 }
+            let len = jpg.len().to_i32()
+            let _ = std.slice.copy_bytes(mut out[0..jpg.len()], jpg.view_of())
+            len
+        },
+        .Err(_) => -1,
+    }
+}

@@ -1,5 +1,5 @@
-import {tryBloodFile,canTryBlood} from './blood-jpeg-client.mjs?v=0179';
-export {createBloodBatch} from './blood-jpeg-client.mjs?v=0179';
+import {tryBloodFile,canTryBlood} from './blood-jpeg-client.mjs?v=0180';
+export {createBloodBatch} from './blood-jpeg-client.mjs?v=0180';
 import {checkConverterSize} from './converter-limits.mjs?v=017';
 import {localPDFTask} from './pdf-local-range.mjs?v=017';
 import {inspectFile,imageInfo,planSize,limits,MAX_RESULTS,MiB} from './formats.js?v=007';
@@ -150,14 +150,14 @@ export async function convertFile(file,type,target,options={},onResult=()=>{},on
   const png=await svgRaster(file,o,policy,signal),r=await waitWorker(await png.arrayBuffer(),'PNG',target,{...o,resize:0},policy,signal);r.metadata.note='Векторный SVG растеризован; исходный растровый ICC отсутствует.';onResult(resultFile(r,`${base}.${EXT[target]}`));return
  }
  if(canTryBlood(file,type,target,o,policy)){
-  onProgress('Проверяем совместимость JPEG с Blood');
+  onProgress('Проверяем совместимость '+type+' с Blood');
   const pilot=await (bloodBatch?bloodBatch.convert(file,type,target,o,policy,signal,onProgress):tryBloodFile(file,type,target,o,policy,signal,onProgress));
   abortCheck(signal);
   if(pilot){onResult(resultFile(pilot,`${base}.${EXT[target]}`));return}
-  onProgress('JPEG: используем обычный локальный кодек');
+  onProgress(type+': используем обычный локальный кодек');
  }else onProgress('Читаем исходное изображение в локальном worker');
  const r=await waitWorker(file,type,target,o,policy,signal,onProgress);
- if(type==='JPEG'&&target==='PNG'){r.metadata.engine='imagemagick';r.metadata.note=r.metadata.note||'ImageMagick: обычная конвертация; быстрый путь Blood не использован.';}
+ if(type==='JPEG'&&target==='PNG'||type==='PNG'&&target==='JPEG'){r.metadata.engine='imagemagick';r.metadata.note='ImageMagick: совместимая конвертация. '+(r.metadata.note||'Быстрый путь Blood не использован.');}
  abortCheck(signal);onResult(resultFile(r,`${base}.${EXT[target]}`));
 }
 export {inspectFile,limits};

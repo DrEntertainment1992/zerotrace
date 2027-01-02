@@ -1,0 +1,9 @@
+# Blood PNG → JPEG (V0.18.0)
+
+The separate 479902-byte WASM kernel is built from anomalyco/blood v0.0.30, commit c28f09053cb2fdabfd3bd6ee6aa8222ad3614309; MIT, see ../LICENSE and notices. No upstream codec changes: the local package build removes only the upstream test-only verify dependency. Wrapper exports decode_png, decode_jpeg and png_to_jpeg; the latter decodes PNG into RGBA, flattens alpha onto white in Blood, then encodes baseline YCbCr JPEG 4:4:4 (or 4:2:0 for experiments). Production uses only default quality 90%, original size, tested PNG variants ≤8 MiB / 4 MP. JS handles bounded metadata preflight, exact ICC attachment and integer JFIF density, and independently compares decoded JPEG samples against the source PNG using a quality floor. Higher/lower quality, resize, unsupported metadata, insufficient resources or a poor quality score use the existing ImageMagick path. Compatible 16-bit/HDR uses the previous explicit SDR preparation in JS; Blood then decodes and encodes the prepared 8-bit raster. Original never modified. The primary JPEG → PNG WASM is unchanged. Consecutive jobs of the same route reuse one worker; route changes release the previous worker.
+
+Source package: https://github.com/anomalyco/blood/tree/c28f09053cb2fdabfd3bd6ee6aa8222ad3614309/pkg/image. Put this directory at pngjpeg, image package at ../src/pkg/image. Build workspace at parent: Workspace { members: ["pngjpeg", "src/pkg/image"] }. Compiler/toolchain details: ../SOURCE.md, same Blood 0.0.30/LLVM19 local toolchain. Build from pngjpeg:
+```
+blood build pngjpeglab --target wasm32-unknown-unknown --emit cdylib --release --opt 3 --offline -o pngjpeg.wasm
+```
+SHA256 ee89be29250c5cfa77a69c5efdce460befb922545dcfe0e7142cb947f1f824aa; no imports. Early compiler/codec remains unaudited independently; do not broaden resource limits without measurements.
