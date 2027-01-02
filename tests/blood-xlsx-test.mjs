@@ -54,7 +54,7 @@ test('worker entrypoint produces native XLSX for real input and small fallback',
  const originalFetch=globalThis.fetch,originalSelf=globalThis.self;let result;
  try{
   globalThis.fetch=async url=>new Response(await fs.readFile(new URL(url)),{status:200});globalThis.self={postMessage(v){result=v}};
-  await import('../data-worker.js?v=0214');
+  await import('../data-worker.js?v=0215');
   const input=encode('имя;код\r\n'+'строка;000123\r\n'.repeat(2500));
   await self.onmessage({data:{input:input.buffer,type:'CSV',target:'XLSX',name:'data.csv'}});assert.equal(result.results[0].metadata.writer,'blood-xlsx');
   await self.onmessage({data:{input:encode('[[1]]').buffer,type:'JSON',target:'XLSX',name:'tiny.json'}});assert.equal(result.results[0].metadata.writer,undefined);

@@ -53,7 +53,12 @@ export function openZip(bytes,{limit=ZIP_LIMIT,maxEntries=ZIP_ENTRIES,codec=null
   if(crc32(data)!==r.crc)fail('контрольная сумма CRC32 не совпадает');
   return data;
  }
- return {entries:records.map((r,index)=>({index,name:r.name,size:r.size,compressed:r.compressed,directory:r.name.endsWith('/')})),extract};
+ function verify(index,data){
+  const r=records[index];if(!Number.isInteger(index)||!r||!(data instanceof Uint8Array)||data.length!==r.size)fail('размер после распаковки не совпадает');
+  if(crc32(data)!==r.crc)fail('контрольная сумма CRC32 не совпадает');
+  return true;
+ }
+ return {entries:records.map((r,index)=>({index,name:r.name,size:r.size,compressed:r.compressed,directory:r.name.endsWith('/')})),extract,verify};
 }
 export function unpackZip(bytes,options){
  const archive=openZip(bytes,options),out=[];

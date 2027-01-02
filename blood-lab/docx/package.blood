@@ -2,5 +2,5 @@ Package {
  name: "docxlab"
  caps: []
  deps: [Dep { name: "zip", source: .Path { path: "../src/pkg/zip" } }, Dep { name: "xml", source: .Path { path: "../src/pkg/xml" } }]
- ffi: Ffi { symbols: ["docx_to_text"] }
+ ffi: Ffi { symbols: ["docx_to_frame"] }
 }

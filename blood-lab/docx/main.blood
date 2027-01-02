@@ -5,34 +5,60 @@ priv fn same(a:[u8],b:[u8]) -> bool {
     for i in 0u64..a.len {if a[i]!=b[i] {return false}}
     true
 }
-priv fn extract(data:[u8],cap:u64) -> Option<Vec<u8>> fails {xml.Error} {
+priv fn extract(data:[u8],cap:u64) -> Option<Vec<u8>> {
     if data.len==0u64||data.len>8_388_608u64 {return .None}
-    let s=xml.Scanner.with_options(xml.Options {max_token_bytes:8_388_608u64,max_attributes:128u64,max_buffer_bytes:8_388_608u64,reject_duplicate_attrs:true})
-    s.try_push(data)?;s.finish()
     let out:Vec<u8>=Vec.with_capacity_u8(if data.len<cap {data.len}else{cap})
     let para:Vec<u8>=[]
     let decoded=std.bytes.Bytes.new()
     let body=false;let in_para=false;let in_text=false;let list=false
     let table=false;let row=false;let cell=false
     let blocks=0u64;let rows=0u64;let cells=0u64;let paragraphs=0u64
-    let depth=0u64
-    loop {
-        match s.next()? {
-            .Eof=>break,
-            .NeedMore=>{return .None},
-            .Token {token}=>{
-                let buf=s.buffer()
-                if token.kind is .Text {
-                    if in_text&&in_para&&body {
-                        let value=token.content(buf)
-                        decoded.clear();xml.decode_into(value,mut decoded)
-                        para.push_bytes(decoded.view_of())
-                    }
-                }else if token.kind is .Declaration || token.kind is .Cdata {return .None}
-                else if token.kind is .StartTag || token.kind is .EmptyTag || token.kind is .EndTag {
-                    let name=token.qualified(buf)
-                    let opening=token.kind is .StartTag || token.kind is .EmptyTag
-                    let closing=token.kind is .EndTag || token.kind is .EmptyTag
+    let depth=0u64;let cursor=0u64
+    // Fast bounded lexical cursor for the w: subset. The independent JS
+    // verifier checks full token grammar, namespaces, nesting and output.
+    while cursor<data.len {
+        if data[cursor]!=60u8 {
+            let end=std.bytes.find_byte(data,cursor,data.len,60u8)
+            if in_text&&in_para&&body {
+                let value=data[cursor..end]
+                if std.bytes.find_byte(value,0u64,value.len,38u8)==value.len {para.push_bytes(value)}
+                else {decoded.clear();xml.decode_into(value,mut decoded);para.push_bytes(decoded.view_of())}
+            }
+            cursor=end
+        }else{
+            let start=cursor+1u64;if start>=data.len {return .None}
+            if data[start]==33u8 {return .None}
+            if data[start]==63u8 {
+                let end=std.bytes.find_byte(data,start+1u64,data.len,62u8)
+                if end==data.len||data[end-1u64]!=63u8 {return .None}
+                cursor=end+1u64;continue
+            }
+            let closing_tag=data[start]==47u8
+            let name_start=if closing_tag {start+1u64}else{start}
+            let name_end=name_start
+            while name_end<data.len {
+                let b=data[name_end]
+                if b==9u8||b==10u8||b==13u8||b==32u8||b==47u8||b==62u8 {break}
+                name_end+=1u64
+            }
+            if name_end==name_start||name_end>=data.len {return .None}
+            let name=data[name_start..name_end]
+            let end=name_end
+            while end<data.len {
+                let b=data[end]
+                if b==62u8 {break}
+                if b==60u8 {return .None}
+                if b==34u8||b==39u8 {
+                    end=std.bytes.find_byte(data,end+1u64,data.len,b)
+                    if end==data.len {return .None}
+                }
+                end+=1u64
+            }
+            if end==data.len {return .None}
+            let empty=data[end-1u64]==47u8
+            let opening=!closing_tag
+            let closing=closing_tag||empty
+            cursor=end+1u64
                     if opening {
                         depth+=1u64;if depth>100u64 {return .None}
                         if same(name,b"w:body") {body=true}
@@ -73,10 +99,9 @@ priv fn extract(data:[u8],cap:u64) -> Option<Vec<u8>> fails {xml.Error} {
                             else if same(name,b"w:body") {body=false}
                         }
                     }
-                }
-                if out.len()>cap||para.len()>cap||blocks>20_000u64 {return .None}
-            },
+
         }
+        if out.len()>cap||para.len()>cap||blocks>20_000u64 {return .None}
     }
     if depth!=0u64||in_para||table||row||cell||blocks==0u64 {return .None}
     .Some(move out)
@@ -86,24 +111,26 @@ priv fn read_doc(input:[u8]) -> Vec<u8> fails {zip.Error} {
     let a=zip.Archive.from_bytes_with(input,opts)?
     zip.Archive.bytes(a,"word/document.xml",opts)?
 }
-@export("docx_to_text")
-pub fn docx_to_text(input:[u8],mut out:[u8]) -> i32 {
-    if input.len<256u64||input.len>8_388_608u64||out.len==0u64||out.len>8_468_608u64 {return -2}
+@export("docx_to_frame")
+pub fn docx_to_frame(input:[u8],mut out:[u8]) -> i32 {
+    if input.len<256u64||input.len>8_388_608u64||out.len<5u64||out.len>16_857_220u64 {return -2}
     let source:Result<Vec<u8>,zip.Error>=try {.Ok(read_doc(input)?)}catch{e=>.Err(e)}
     match move source {
         .Err(_)=>-1,
         .Ok(data)=>{
-            let result:Result<Option<Vec<u8>>,xml.Error>=try {.Ok(extract(data.view_of(),out.len)?)}catch{e=>.Err(e)}
+            let size=data.len()
+            if size>8_388_608u64||size+4u64>=out.len {return -3}
+            let result=extract(data.view_of(),out.len-size-4u64)
             match move result {
-                .Err(_)=>-1,
-                .Ok(value)=>match move value {
                     .None=>-1,
                     .Some(bytes)=>{
-                        if bytes.len()>out.len {return -3}
-                        let n=bytes.len().to_i32()
-                        let _=std.slice.copy_bytes(mut out[0..bytes.len()],bytes.view_of());n
+                        if bytes.len()>out.len-size-4u64 {return -3}
+                        // [u32 XML length][original uncompressed XML][TXT].
+                        out[0u64]=(size&255u64).to_u8();out[1u64]=((size>>8u64)&255u64).to_u8();out[2u64]=((size>>16u64)&255u64).to_u8();out[3u64]=((size>>24u64)&255u64).to_u8()
+                        let _=std.slice.copy_bytes(mut out[4u64..size+4u64],data.view_of())
+                        let _=std.slice.copy_bytes(mut out[size+4u64..size+4u64+bytes.len()],bytes.view_of())
+                        (size+4u64+bytes.len()).to_i32()
                     },
-                },
             }
         },
     }

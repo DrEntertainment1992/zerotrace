@@ -45,3 +45,27 @@ test('native worker reads DOCX text and falls back for unsupported, preserves do
  const fallback=edit(input,s=>s.replace('>Строка 0 😀</w:t>','><![CDATA[Строка 0 😀]]></w:t>'));await self.onmessage({data:{...data,input:fallback.buffer}});assert.equal(result.results[0].metadata.engine,undefined);assert.equal(dec(result.results[0].bytes),expected(fallback));
  }finally{globalThis.fetch=oldFetch;globalThis.self=oldSelf}
 });
+test('native original XML CRC and every secondary ZIP entry are still checked',async()=>{
+ const {openZip}=await import('../zip-core.js'),b=makeDocx([p('test')]),parts=unpackZip(b),a=openZip(b);
+ const e=a.entries.find(e=>e.name===path),xml=a.extract(e.index);assert.equal(a.verify(e.index,xml),true);
+ const wrong=xml.slice();wrong[wrong.length-1]^=1;assert.throws(()=>a.verify(e.index,wrong),/CRC32/);assert.throws(()=>a.verify(e.index,xml.subarray(1)),/размер/);
+ // Corrupt local and central CRC for one normal entry, keeping header
+ // agreement so the independent inflate/CRC check, not just headers, catches it.
+ function corruptCRC(bytes,name){const x=bytes.slice(),d=new DataView(x.buffer),dec=new TextDecoder();let central=-1,local=-1;
+  for(let i=0;i+46<x.length;i++){if(d.getUint32(i,true)===0x02014b50){const n=d.getUint16(i+28,true);if(dec.decode(x.subarray(i+46,i+46+n))===name){central=i;local=d.getUint32(i+42,true);break}}}
+  assert(central>=0);const v=d.getUint32(central+16,true)^1;d.setUint32(central+16,v,true);if(!(d.getUint16(local+6,true)&8))d.setUint32(local+14,v,true);return x;
+ }
+ for(const name of [path,'[Content_Types].xml','_rels/.rels'])assert.throws(()=>c.read(corruptCRC(b,name)));
+ const extra=packZip([...parts,{name:'word/header1.xml',bytes:enc('<w:header/>')}]);assert.throws(()=>c.read(corruptCRC(extra,'word/header1.xml')));
+});
+test('specialized lexical reader fails closed on invalid expanded attribute names and namespace bindings',()=>{
+ const b=makeDocx([p('x')]);
+ for(const f of [
+  s=>s.replace('<w:document ','<w:document xmlns:x="http://schemas.openxmlformats.org/wordprocessingml/2006/main" ').replace('<w:p>','<w:p w:rsidR="1" x:rsidR="2">'),
+  s=>s.replace('<w:document ','<w:document xmlns:xmlns="urn:bad" '),
+  s=>s.replace('<w:document ','<w:document xmlns:x="http://www.w3.org/XML/1998/namespace" '),
+  s=>s.replace('<w:p>','<w:p w:bad:attr="x">'),
+  s=>s.replace('>x</w:t>','>&#0;</w:t>'),
+  s=>s.replace('>x</w:t>','>x]]>y</w:t>')
+ ])assert.throws(()=>c.read(edit(b,f)));
+});
