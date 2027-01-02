@@ -1,0 +1,9 @@
+namespace image
+
+/// Only the native VP8 still decoder; no modifications to codec algorithms.
+pub fn zerotrace_decode_vp8(bytes:[u8],caps:Caps) -> Image fails { Error } {
+    let source=webp_source(bytes,caps)?
+    let header=source.header
+    let .Vp8(frame)=move source.raster else { fail Error.Unsupported }
+    vp8_decode(bytes,header,frame,.Fancy)?
+}
