@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {convertDocument,parseDocx,parseHtml,makeDocx} from '../doc-core.js';
-import {packZip} from '../zip-core.js?v=0217';
+import {packZip} from '../zip-core.js?v=0218';
 const enc=s=>new TextEncoder().encode(s),dec=b=>new TextDecoder().decode(b);
 const run=(input,type,target,name='doc.'+type.toLowerCase(),remaining)=>convertDocument({input,type,target,name,remaining});
 const source='<h1>Заголовок</h1><p>Текст &amp; &lt;знак&gt;</p><table><tr><td>А</td><td>Б</td></tr></table><script>alert(1)</script><img src="https://example.test/a">';

@@ -5,9 +5,65 @@ priv fn same(a:[u8],b:[u8]) -> bool {
     for i in 0u64..a.len {if a[i]!=b[i] {return false}}
     true
 }
-priv fn extract(data:[u8],cap:u64) -> Option<Vec<u8>> {
+priv fn html_head(mut out:Vec<u8>) {out.push_bytes(b"<!doctype html>\n<html lang=\"ru\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'\"><title>\xd0\x94\xd0\xbe\xd0\xba\xd1\x83\xd0\xbc\xd0\xb5\xd0\xbd\xd1\x82 ZeroTrace</title><style>body{font:16px/1.6 system-ui;max-width:760px;margin:2em auto;padding:0 1em;color:#20242a}table{border-collapse:collapse;max-width:100%}td{border:1px solid #bbb;padding:.4em;vertical-align:top}p{white-space:pre-wrap}</style></head><body>\n")}
+priv fn html_tail(mut out:Vec<u8>) {out.push_bytes(b"\n</body></html>")}
+priv fn html_text(mut out:Vec<u8>,s:[u8]) {
+    let start=0u64
+    for i in 0u64..s.len {
+        let c=s[i]
+        let strip=c<32u8&&c!=9u8&&c!=10u8&&c!=13u8
+        if strip||c==10u8||c==38u8||c==60u8||c==62u8||c==34u8||c==39u8 {
+            if i>start {out.push_bytes(s[start..i])}
+            if !strip {match c {10u8=>out.push_bytes(b"<br>"),38u8=>out.push_bytes(b"&amp;"),60u8=>out.push_bytes(b"&lt;"),62u8=>out.push_bytes(b"&gt;"),34u8=>out.push_bytes(b"&quot;"),_=>out.push_bytes(b"&apos;")}}
+            start=i+1u64
+        }
+    }
+    if start<s.len {out.push_bytes(s[start..s.len])}
+}
+priv fn html_tag(mut out:Vec<u8>,level:u8,closing:bool) {
+    out.push(60u8);if closing {out.push(47u8)}
+    if level==0u8 {out.push(112u8)}else{out.push(104u8);out.push(48u8+level)}
+    out.push(62u8)
+}
+// Only recognize an explicitly qualified w:val attribute; other spellings
+// are verified against the independent namespace-aware JS pass, or fallback.
+priv fn val_attr(s:[u8]) -> [u8] {
+    let p=0u64
+    while p<s.len {
+        while p<s.len&&(s[p]==32u8||s[p]==9u8||s[p]==10u8||s[p]==13u8) {p+=1u64}
+        let a=p
+        while p<s.len&&s[p]!=61u8&&s[p]!=32u8&&s[p]!=9u8&&s[p]!=10u8&&s[p]!=13u8 {p+=1u64}
+        let name=s[a..p]
+        while p<s.len&&(s[p]==32u8||s[p]==9u8||s[p]==10u8||s[p]==13u8) {p+=1u64}
+        if p>=s.len||s[p]!=61u8 {break};p+=1u64
+        while p<s.len&&(s[p]==32u8||s[p]==9u8||s[p]==10u8||s[p]==13u8) {p+=1u64}
+        if p>=s.len||(s[p]!=34u8&&s[p]!=39u8) {break}
+        let q=s[p];p+=1u64;let v=p
+        while p<s.len&&s[p]!=q {p+=1u64}
+        if p>=s.len {break}
+        if same(name,b"w:val") {return s[v..p]}
+        p+=1u64
+    }
+    s[0u64..0u64]
+}
+priv fn heading_level(s:[u8]) -> u8 {
+    if s.len<2u64 {return 0u8}
+    let end=s.len-1u64;let d=s[end]
+    if d<49u8||d>54u8 {return 0u8}
+    let p=end;while p>0u64&&(s[p-1u64]==32u8||s[p-1u64]==9u8||s[p-1u64]==10u8||s[p-1u64]==13u8) {p-=1u64}
+    if p==7u64 {
+        let same_heading=true
+        for i in 0u64..7u64 {if (s[i]|32u8)!=b"heading"[i] {same_heading=false}}
+        if same_heading {return d-48u8}
+    }
+    if same(s[0u64..p],b"\xd0\x97\xd0\xb0\xd0\xb3\xd0\xbe\xd0\xbb\xd0\xbe\xd0\xb2\xd0\xbe\xd0\xba")||same(s[0u64..p],b"\xd0\xb7\xd0\xb0\xd0\xb3\xd0\xbe\xd0\xbb\xd0\xbe\xd0\xb2\xd0\xbe\xd0\xba") {return d-48u8}
+    0u8
+}
+priv fn extract(data:[u8],cap:u64,html:bool) -> Option<Vec<u8>> {
     if data.len==0u64||data.len>8_388_608u64 {return .None}
     let out:Vec<u8>=Vec.with_capacity_u8(if data.len<cap {data.len}else{cap})
+    if html {html_head(mut out)}
+    let level=0u8
     let para:Vec<u8>=[]
     let decoded=std.bytes.Bytes.new()
     let body=false;let in_para=false;let in_text=false;let list=false
@@ -65,18 +121,22 @@ priv fn extract(data:[u8],cap:u64) -> Option<Vec<u8>> {
                         else if body {
                             if same(name,b"w:tbl") {
                                 if table||in_para {return .None}
-                                if blocks>0u64 {out.push(10u8)};blocks+=1u64;table=true;rows=0u64
+                                if blocks>0u64 {out.push(10u8)};blocks+=1u64;table=true;rows=0u64;if html {out.push_bytes(b"<table>")}
                             }else if same(name,b"w:tr") {
                                 if !table||row||in_para {return .None}
-                                if rows>0u64 {out.push(10u8)};rows+=1u64;row=true;cells=0u64
+                                if html {out.push_bytes(b"<tr>")}else if rows>0u64 {out.push(10u8)};rows+=1u64;row=true;cells=0u64
                             }else if same(name,b"w:tc") {
                                 if !row||cell||in_para {return .None}
-                                if cells>0u64 {out.push(9u8)};cells+=1u64;cell=true;paragraphs=0u64
+                                if html {out.push_bytes(b"<td>")}else if cells>0u64 {out.push(9u8)};cells+=1u64;cell=true;paragraphs=0u64
                             }else if same(name,b"w:p") {
                                 if in_para||table&&!cell {return .None}
-                                para.clear();in_para=true;in_text=false;list=false
+                                para.clear();in_para=true;in_text=false;list=false;level=0u8
                             }else if same(name,b"w:t") {
                                 if !in_para||in_text {return .None};in_text=true
+                            }else if html&&in_para&&same(name,b"w:pStyle") {
+                                let v=heading_level(val_attr(data[name_end..end]));if v>0u8 {level=v}
+                            }else if html&&in_para&&same(name,b"w:outlineLvl") {
+                                let v=val_attr(data[name_end..end]);if v.len==1u64&&v[0u64]>=48u8&&v[0u64]<=53u8 {level=v[0u64]-47u8}
                             }else if in_para&&same(name,b"w:numPr") {list=true}
                             else if in_para&&same(name,b"w:tab") {para.push(9u8)}
                             else if in_para&&(same(name,b"w:br")||same(name,b"w:cr")) {para.push(10u8)}
@@ -89,13 +149,14 @@ priv fn extract(data:[u8],cap:u64) -> Option<Vec<u8>> {
                             if same(name,b"w:t") {in_text=false}
                             else if same(name,b"w:p") {
                                 if !in_para {return .None}
-                                if cell {if paragraphs>0u64 {out.push(10u8)};paragraphs+=1u64}
-                                else {if blocks>0u64 {out.push(10u8)};blocks+=1u64}
+                                if cell {if paragraphs>0u64 {if html {out.push_bytes(b"<br>")}else{out.push(10u8)}};paragraphs+=1u64}
+                                else {if blocks>0u64 {out.push(10u8)};blocks+=1u64;if html {html_tag(mut out,level,false)}}
                                 if list {out.push_bytes(b"\xe2\x80\xa2 ")}
-                                out.push_bytes(para.view_of());in_para=false;in_text=false
-                            }else if same(name,b"w:tc") {cell=false}
-                            else if same(name,b"w:tr") {row=false}
-                            else if same(name,b"w:tbl") {table=false}
+                                if html {html_text(mut out,para.view_of());if !cell {html_tag(mut out,level,true)}}else{out.push_bytes(para.view_of())}
+                                in_para=false;in_text=false
+                            }else if same(name,b"w:tc") {if html {out.push_bytes(b"</td>")};cell=false}
+                            else if same(name,b"w:tr") {if html {out.push_bytes(b"</tr>")};row=false}
+                            else if same(name,b"w:tbl") {if html {out.push_bytes(b"</table>")};table=false}
                             else if same(name,b"w:body") {body=false}
                         }
                     }
@@ -104,6 +165,7 @@ priv fn extract(data:[u8],cap:u64) -> Option<Vec<u8>> {
         if out.len()>cap||para.len()>cap||blocks>20_000u64 {return .None}
     }
     if depth!=0u64||in_para||table||row||cell||blocks==0u64 {return .None}
+    if html {html_tail(mut out)};if out.len()>cap {return .None}
     .Some(move out)
 }
 priv fn read_doc(input:[u8]) -> Vec<u8> fails {zip.Error} {
@@ -111,16 +173,15 @@ priv fn read_doc(input:[u8]) -> Vec<u8> fails {zip.Error} {
     let a=zip.Archive.from_bytes_with(input,opts)?
     zip.Archive.bytes(a,"word/document.xml",opts)?
 }
-@export("docx_to_frame")
-pub fn docx_to_frame(input:[u8],mut out:[u8]) -> i32 {
-    if input.len<256u64||input.len>8_388_608u64||out.len<5u64||out.len>16_857_220u64 {return -2}
+priv fn doc_frame(input:[u8],mut out:[u8],html:bool) -> i32 {
+    if input.len<256u64||input.len>8_388_608u64||out.len<5u64||out.len>(if html {33_554_432u64}else{16_857_220u64}) {return -2}
     let source:Result<Vec<u8>,zip.Error>=try {.Ok(read_doc(input)?)}catch{e=>.Err(e)}
     match move source {
         .Err(_)=>-1,
         .Ok(data)=>{
             let size=data.len()
             if size>8_388_608u64||size+4u64>=out.len {return -3}
-            let result=extract(data.view_of(),out.len-size-4u64)
+            let result=extract(data.view_of(),out.len-size-4u64,html)
             match move result {
                     .None=>-1,
                     .Some(bytes)=>{
@@ -134,4 +195,28 @@ pub fn docx_to_frame(input:[u8],mut out:[u8]) -> i32 {
             }
         },
     }
+}
+
+@export("docx_to_frame")
+pub fn docx_to_frame(input:[u8],mut out:[u8]) -> i32 {doc_frame(input,mut out,false)}
+@export("docx_to_html_frame")
+pub fn docx_to_html_frame(input:[u8],mut out:[u8]) -> i32 {doc_frame(input,mut out,true)}
+@export("txt_to_html")
+pub fn txt_to_html(input:[u8],mut dest:[u8]) -> i32 {
+    if input.len>8_388_608u64||dest.len<256u64||dest.len>25_165_824u64 {return -2}
+    let out:Vec<u8>=Vec.with_capacity_u8(input.len+1024u64)
+    html_head(mut out)
+    let start=if input.len>=3u64&&input[0u64]==239u8&&input[1u64]==187u8&&input[2u64]==191u8 {3u64}else{0u64}
+    let p=start;let count=1u64
+    while p<input.len {
+        if input[p]==10u8||input[p]==13u8 {
+            out.push_bytes(b"<p>");html_text(mut out,input[start..p]);out.push_bytes(b"</p>\n")
+            count+=1u64;if count>20_000u64||out.len()>dest.len {return -1}
+            if input[p]==13u8&&p+1u64<input.len&&input[p+1u64]==10u8 {p+=1u64}
+            start=p+1u64
+        }
+        p+=1u64
+    }
+    out.push_bytes(b"<p>");html_text(mut out,input[start..input.len]);out.push_bytes(b"</p>");html_tail(mut out)
+    if out.len()>dest.len {return -3};let _=std.slice.copy_bytes(mut dest[0u64..out.len()],out.view_of());out.len().to_i32()
 }

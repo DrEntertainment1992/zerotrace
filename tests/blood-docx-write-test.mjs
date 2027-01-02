@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import {frameDocx,verifyWrittenDocx,makeBloodDOCXWriter} from '../blood-lab/docx/writer.mjs';
 import {parseDocx,parseHtml,plainDoc,makeDocx,convertDocument} from '../doc-core.js';
-import {packZip,unpackZip} from '../zip-core.js?v=0217';
+import {packZip,unpackZip} from '../zip-core.js?v=0218';
 const c=await makeBloodDOCXWriter(await fs.readFile(new URL('../blood-lab/docx/write/docx-write.wasm',import.meta.url)));
 const enc=s=>new TextEncoder().encode(s),dec=b=>new TextDecoder().decode(b);
 const p=(text,level=0)=>({kind:'p',text,level}),tbl=rows=>({kind:'table',rows}),args=(input,type)=>({input,type,target:'DOCX',name:'test.'+type.toLowerCase()});
@@ -40,7 +40,7 @@ test('native writer refuses invalid XML text and resource bounds without silentl
 });
 test('actual worker TXT and HTML native results, unchanged old route for small files',async()=>{
  const f=globalThis.fetch,s=globalThis.self;let result;
- try{globalThis.fetch=async url=>new Response(await fs.readFile(new URL(url)),{status:200});globalThis.self={postMessage(v){result=v}};await import('../data-worker.js?v=writer0217');
+ try{globalThis.fetch=async url=>new Response(await fs.readFile(new URL(url)),{status:200});globalThis.self={postMessage(v){result=v}};await import('../data-worker.js?v=writer0218');
  for(const [type,raw] of [['TXT',Array.from({length:4000},(_,i)=>'Строка '+i+' 😀').join('\r\n')],['HTML','<h1>Test</h1>'+Array.from({length:4000},(_,i)=>'<p>Строка '+i+' 😀</p>').join('')]]){
   const input=enc(raw);assert(input.length>=32768);await self.onmessage({data:args(input.buffer,type)});assert.equal(result.results[0].metadata.engine,'blood-docx-write');const [old]=await convertDocument(args(input,type));exactPackage(result.results[0].bytes,old.bytes)
  }

@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import {makeBloodXLSX,decodeXlsxFrame,verifyXLSX} from '../blood-lab/xlsx/core.mjs';
 import {makeBloodCSV} from '../blood-lab/csv/core.mjs';
 import {convertData} from '../data-core.js';
-import {unpackZip,packZip} from '../zip-core.js?v=0217';
+import {unpackZip,packZip} from '../zip-core.js?v=0218';
 import * as X from '../vendor/sheetjs/xlsx.mjs';
 const binary=await fs.readFile(new URL('../blood-lab/xlsx/xlsx.wasm',import.meta.url)),c=await makeBloodXLSX(binary),csv=await makeBloodCSV(await fs.readFile(new URL('../blood-lab/csv/csv.wasm',import.meta.url))),encode=s=>new TextEncoder().encode(s),decode=b=>new TextDecoder().decode(b);
 function padded(rows){const w=Math.max(...rows.map(r=>r.length));return rows.map(r=>Array.from({length:w},(_,i)=>r[i]??null))}
@@ -56,7 +56,7 @@ test('actual worker reads native XLSX and then uses native TSV writer',async()=>
  const originalFetch=globalThis.fetch,originalSelf=globalThis.self;let result;
  try{
   globalThis.fetch=async url=>new Response(await fs.readFile(new URL(url)),{status:200});globalThis.self={postMessage(v){result=v}};
-  await import('../data-worker.js?v=0217');
+  await import('../data-worker.js?v=0218');
   const input=c.write(Array.from({length:12000},(_,i)=>['строка '+i,'000123',i]));assert(input.length>=32768);
   await self.onmessage({data:{input:input.buffer,type:'XLSX',target:'TSV',name:'data.xlsx'}});assert.equal(result.results[0].metadata.reader,'blood-xlsx');assert.equal(result.results[0].metadata.writer,'blood-csv');
  }finally{globalThis.fetch=originalFetch;globalThis.self=originalSelf}

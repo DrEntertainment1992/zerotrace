@@ -1,5 +1,5 @@
 import {parse,SaxesParser} from './vendor/document-parsers/parsers.mjs';
-import {unpackZip,packZip} from './zip-core.js?v=0217';
+import {unpackZip,packZip} from './zip-core.js?v=0218';
 const MiB=1024**2, MAX_TEXT=8*MiB, MAX_BLOCKS=20000;
 const encoder=new TextEncoder(), enc=s=>encoder.encode(s);
 function text(bytes){if(bytes.length>MAX_TEXT)throw Error('Текст документа больше 8 МБ');try{return new TextDecoder('utf-8',{fatal:true}).decode(bytes)}catch{throw Error('Требуется UTF-8 / UTF-8 BOM')}}
@@ -34,7 +34,8 @@ export function parseDocx(raw){
   else if(paragraph&&(n==='br'||n==='cr'))paragraph.text+='\n';
   else if(paragraph&&n==='tab')paragraph.text+='\t';
  });
- parser.on('text',s=>{if(body&&!skip&&paragraph&&inT)paragraph.text+=s});
+ const appendText=s=>{if(body&&!skip&&paragraph&&inT)paragraph.text+=s};
+ parser.on('text',appendText);parser.on('cdata',appendText);
  parser.on('closetag',tag=>{depth--;if(!WORD_NS.has(tag.uri)||!body)return;const n=tag.local;
   if(skip){if(['del','drawing','object','pict'].includes(n))skip--;return}
   if(n==='t'&&paragraph)inT=Math.max(0,inT-1);
