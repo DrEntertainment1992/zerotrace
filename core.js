@@ -1,5 +1,5 @@
-import {tryBloodFile,canTryBlood} from './blood-jpeg-client.mjs?v=0185';
-export {createBloodBatch} from './blood-jpeg-client.mjs?v=0185';
+import {tryBloodFile,canTryBlood} from './blood-jpeg-client.mjs?v=0186';
+export {createBloodBatch} from './blood-jpeg-client.mjs?v=0186';
 import {checkConverterSize} from './converter-limits.mjs?v=017';
 import {localPDFTask} from './pdf-local-range.mjs?v=017';
 import {inspectFile,imageInfo,planSize,limits,MAX_RESULTS,MiB} from './formats.js?v=007';
@@ -158,6 +158,7 @@ export async function convertFile(file,type,target,options={},onResult=()=>{},on
  }else onProgress('Читаем исходное изображение в локальном worker');
  const r=await waitWorker(file,type,target,o,policy,signal,onProgress);
  if(type==='JPEG'&&target==='PNG'||type==='PNG'&&target==='JPEG'){r.metadata.engine='imagemagick';r.metadata.note='ImageMagick: совместимая конвертация. '+(r.metadata.note||'Быстрый путь Blood не использован.');}
+ if(['GIF','WebP'].includes(type)&&target==='PNG'){r.metadata.engine='imagemagick';r.metadata.note='Обычный локальный кодек. Если исходник анимирован, PNG содержит только первый кадр. '+(r.metadata.note||'');}
  abortCheck(signal);onResult(resultFile(r,`${base}.${EXT[target]}`));
 }
 export {inspectFile,limits};

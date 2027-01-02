@@ -1,0 +1,16 @@
+namespace image
+
+/// Narrow linkage wrapper, no codec algorithm changes: use only first GIF
+/// frame or the VP8L decoder. The caller validates that GIF has one frame.
+pub fn zerotrace_decode_still(bytes:[u8],kind:u32,caps:Caps) -> Image fails { Error } {
+    if kind==1u32 {
+        let reader=gif_open(bytes,caps)?
+        if gif_next(bytes,mut reader)? is .None { fail Error.Malformed }
+        return move reader.frame
+    }
+    if kind!=2u32 { fail Error.Unsupported }
+    let source=webp_source(bytes,caps)?
+    let header=source.header
+    let .Vp8L(frame)=move source.raster else { fail Error.Unsupported }
+    webp_lossless(bytes,header,frame)?
+}

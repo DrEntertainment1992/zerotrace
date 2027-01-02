@@ -4,23 +4,24 @@ import {pilotTIFF16,eligibleTIFF16,makeBloodTIFF16} from './blood-lab/tiff16/cor
 import {pilotPNG16,eligiblePNG16,makeBloodPNG16} from './blood-lab/png16/core.mjs?v=0185';
 import {loadBloodHDR} from './blood-lab/hdr/core.mjs?v=0184';
 import {pilotPNG8,eligiblePNG8,checkPNG8Input,makeBloodPNG8} from './blood-lab/png8/core.mjs?v=0185';
+import {pilotStill,eligibleStill,makeBloodStill} from './blood-lab/still/core.mjs?v=0186';
 // Only one resident codec per worker. The worker is destroyed after the
 // conversion queue, or immediately after a failed job or cancellation.
 let resident=null;
 async function getCodec(kind){
  if(resident?.kind===kind)return resident.codec;
  resident=null;
- let codec;if(kind==='hdr')codec=await loadBloodHDR();else if(kind==='pngjpeg'){const response=await fetch(new URL('./blood-lab/pngjpeg/pngjpeg.wasm?v=0180',import.meta.url),{credentials:'omit',cache:'force-cache'});if(!response.ok)throw Error('Локальный WASM недоступен');codec=await makeBloodPNGJPEG(await response.arrayBuffer());}else if(kind==='tiff16'){const response=await fetch(new URL('./blood-lab/tiff16/tiff16.wasm?v=0182',import.meta.url),{credentials:'omit',cache:'force-cache'});if(!response.ok)throw Error('Локальный WASM недоступен');codec=await makeBloodTIFF16(await response.arrayBuffer());}else if(kind==='png16'){const response=await fetch(new URL('./blood-lab/png16/png16.wasm?v=0183',import.meta.url),{credentials:'omit',cache:'force-cache'});if(!response.ok)throw Error('Локальный WASM недоступен');codec=await makeBloodPNG16(await response.arrayBuffer());}else if(kind==='png8'){const response=await fetch(new URL('./blood-lab/png8/png8.wasm?v=0185',import.meta.url),{credentials:'omit',cache:'force-cache'});if(!response.ok)throw Error('Локальный WASM недоступен');codec=await makeBloodPNG8(await response.arrayBuffer());}else codec=await loadPilotCodec(kind);
+ let codec;if(kind==='hdr')codec=await loadBloodHDR();else if(kind==='pngjpeg'){const response=await fetch(new URL('./blood-lab/pngjpeg/pngjpeg.wasm?v=0180',import.meta.url),{credentials:'omit',cache:'force-cache'});if(!response.ok)throw Error('Локальный WASM недоступен');codec=await makeBloodPNGJPEG(await response.arrayBuffer());}else if(kind==='tiff16'){const response=await fetch(new URL('./blood-lab/tiff16/tiff16.wasm?v=0182',import.meta.url),{credentials:'omit',cache:'force-cache'});if(!response.ok)throw Error('Локальный WASM недоступен');codec=await makeBloodTIFF16(await response.arrayBuffer());}else if(kind==='png16'){const response=await fetch(new URL('./blood-lab/png16/png16.wasm?v=0183',import.meta.url),{credentials:'omit',cache:'force-cache'});if(!response.ok)throw Error('Локальный WASM недоступен');codec=await makeBloodPNG16(await response.arrayBuffer());}else if(kind==='png8'){const response=await fetch(new URL('./blood-lab/png8/png8.wasm?v=0185',import.meta.url),{credentials:'omit',cache:'force-cache'});if(!response.ok)throw Error('Локальный WASM недоступен');codec=await makeBloodPNG8(await response.arrayBuffer());}else if(kind==='still'){const response=await fetch(new URL('./blood-lab/still/still.wasm?v=0186',import.meta.url),{credentials:'omit',cache:'force-cache'});if(!response.ok)throw Error('Локальный WASM недоступен');codec=await makeBloodStill(await response.arrayBuffer());}else codec=await loadPilotCodec(kind);
  resident={kind,codec};return codec;
 }
 self.onmessage=async({data:{file,type='JPEG',target='PNG',options,policy}})=>{
  try{
-  const png=eligiblePNGJPEG(file,type,target,options,policy),tiff=eligibleTIFF16(file,type,target,options,policy);const png16=eligiblePNG16(file,type,target,options,policy);const png8=eligiblePNG8(file,type,target,options,policy);if(!png8&&!png16&&!png&&!tiff&&!eligiblePilot(file,type,target,options,policy))throw Error('Не подходит для быстрого пути');
+  const png=eligiblePNGJPEG(file,type,target,options,policy),tiff=eligibleTIFF16(file,type,target,options,policy);const png16=eligiblePNG16(file,type,target,options,policy);const png8=eligiblePNG8(file,type,target,options,policy);const still=eligibleStill(file,type,target,options,policy);if(!still&&!png8&&!png16&&!png&&!tiff&&!eligiblePilot(file,type,target,options,policy))throw Error('Не подходит для быстрого пути');
   const bytes=new Uint8Array(await file.arrayBuffer());
   if(tiff&&bytes[24]!==16)throw Error('TIFF16: требуется 16-битный PNG');
   let parsed8=null;if(png8){try{parsed8=checkPNG8Input(bytes,type,policy,options)}catch(error){if(type==='BMP')throw error}}
   const report=progress=>self.postMessage({progress});
-  const r=parsed8?await pilotPNG8(bytes,type,policy,options,getCodec,report,parsed8):await (png16?pilotPNG16:tiff?pilotTIFF16:png?pilotPNGJPEG:pilotPNG)(bytes,policy,options,getCodec,report);
+  const r=still?await pilotStill(bytes,type,policy,options,getCodec,report):parsed8?await pilotPNG8(bytes,type,policy,options,getCodec,report,parsed8):await (png16?pilotPNG16:tiff?pilotTIFF16:png?pilotPNGJPEG:pilotPNG)(bytes,policy,options,getCodec,report);
   self.postMessage({result:r},[r.bytes.buffer]);
  }catch(e){self.postMessage({fallback:true})}
 };

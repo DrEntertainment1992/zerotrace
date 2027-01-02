@@ -1,0 +1,6 @@
+Package {
+ name: "stilllab"
+ caps: []
+ deps: [Dep { name: "image", source: .Path { path: "../src/pkg/image" } }]
+ ffi: Ffi { symbols: ["still_to_png"] }
+}
