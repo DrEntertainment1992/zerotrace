@@ -1,0 +1,29 @@
+namespace tiff16lab
+
+priv fn convert_checked(bytes: [u8], w: u32, h: u32, channels: u32) -> Vec<u8> fails { image.Error } {
+    let img = image.png_decode_16(bytes, image.Caps { max_pixels: 4_000_000 })?
+    if img.width != w || img.height != h || img.color.channels().to_u32() != channels { fail image.Error.Malformed }
+    image.tiff_encode_16(img, image.TiffEncodeOptions {
+        byte_order: .Big,
+        compression: .Deflate,
+        planar: .Chunky,
+    })?
+}
+
+@export("png16_to_tiff")
+pub fn png16_to_tiff(bytes: [u8], w: u32, h: u32, channels: u32, mut out: [u8]) -> i32 {
+    let count = w.to_u64() * h.to_u64()
+    if w == 0u32 || h == 0u32 || count > 4_000_000u64 || channels < 1u32 || channels > 4u32 { return -2 }
+    let result: Result<Vec<u8>, image.Error> = try {
+        .Ok(convert_checked(bytes, w, h, channels)?)
+    } catch { e => .Err(e) }
+    match move result {
+        .Ok(tif) => {
+            if tif.len() > out.len { return -3 }
+            let len = tif.len().to_i32()
+            let _ = std.slice.copy_bytes(mut out[0..tif.len()], tif.view_of())
+            len
+        },
+        .Err(_) => -1,
+    }
+}
