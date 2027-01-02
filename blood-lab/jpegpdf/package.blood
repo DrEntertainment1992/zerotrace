@@ -1,0 +1,6 @@
+Package {
+ name: "jpegpdflab"
+ caps: []
+ deps: [Dep { name: "image", source: .Path { path: "../src/pkg/image" } }]
+ ffi: Ffi { symbols: ["jpeg_to_pdf"] }
+}

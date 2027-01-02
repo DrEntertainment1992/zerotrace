@@ -1,6 +1,6 @@
 import {createCapture} from './capture.js?v=0155';
 import {packResultZIP} from './result-zip.mjs?v=0181';
-import {TARGETS,convertFile,makeArchive,limits,createBloodBatch} from './core.js?v=0199';
+import {TARGETS,convertFile,makeArchive,limits,createBloodBatch} from './core.js?v=0200';
 import {inspectInput} from './input-detect.js?v=0174';
 import {MAX_FILES,MAX_RESULTS,MiB} from './formats.js?v=007';
 const $=id=>document.getElementById(id);

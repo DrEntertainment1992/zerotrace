@@ -1,0 +1,111 @@
+namespace jpegpdflab
+
+// Preserve the coding tables and entropy stream. Canonical no-thumbnail JFIF
+// identifies YCbCr for three-component JPEG; private metadata is omitted.
+priv fn clean_jpeg(bytes:[u8]) -> Vec<u8> fails { image.Error } {
+    if bytes.len<4u64||bytes[0]!=255u8||bytes[1]!=216u8 {fail image.Error.Malformed}
+    let out:Vec<u8>=Vec.with_capacity_u8(bytes.len+20u64)
+    out.push_bytes(b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00")
+    let p=2u64
+    while p+3u64<bytes.len {
+        let start=p
+        if bytes[p]!=255u8 {fail image.Error.Malformed}
+        while p<bytes.len&&bytes[p]==255u8 {p+=1u64}
+        if p+2u64>=bytes.len {fail image.Error.Malformed}
+        let marker=bytes[p];p+=1u64
+        let n=bytes[p].to_u64()*256u64+bytes[p+1u64].to_u64()
+        if n<2u64||p+n>bytes.len {fail image.Error.Malformed}
+        if marker==218u8 {out.push_bytes(bytes[start..bytes.len]);return out}
+        if marker!=224u8&&marker!=225u8&&marker!=226u8&&marker!=254u8 {out.push_bytes(bytes[start..p+n])}
+        p+=n
+    }
+    fail image.Error.Malformed
+}
+priv fn decimal(mut out:Vec<u8>,n:u64) {
+    let digits=[0u8;20]
+    let k=0u64;let v=n
+    while true {digits[k]=(v%10u64).to_u8()+48u8;k+=1u64;v/=10u64;if v==0u64 {break}}
+    while k>0u64 {k-=1u64;out.push(digits[k])}
+}
+priv fn point(mut out:Vec<u8>,value:i64) {
+    if value<0i64 {out.push(45u8)}
+    let n=if value<0i64 {(-value).to_u64()}else{value.to_u64()}
+    decimal(mut out,n/1000u64)
+    out.push(46u8)
+    let f=n%1000u64
+    out.push(48u8+(f/100u64).to_u8())
+    out.push(48u8+((f/10u64)%10u64).to_u8())
+    out.push(48u8+(f%10u64).to_u8())
+}
+priv fn start_obj(mut out:Vec<u8>,number:u64,mut offsets:[u64]) {
+    offsets[number]=out.len()
+    decimal(mut out,number);out.push_bytes(b" 0 obj\n")
+}
+priv fn fixed10(mut out:Vec<u8>,n:u64) {
+    let divisor=1_000_000_000u64
+    while divisor>0u64 {out.push(48u8+((n/divisor)%10u64).to_u8());divisor/=10u64}
+}
+priv fn checked(bytes:[u8],icc:[u8],w:u32,h:u32,ch:u32,orientation:u32,pw:u32,ph:u32) -> Vec<u8> fails { image.Error } {
+    let jpeg=clean_jpeg(bytes)?
+    {
+        let img=image.jpeg_decode_with(jpeg.view_of(),image.Caps {max_pixels:4_000_000},image.JpegOptions {})?
+        if img.w!=w||img.h!=h {fail image.Error.Malformed}
+    }
+    let out:Vec<u8>=Vec.with_capacity_u8(jpeg.len()+icc.len+4096u64)
+    let offsets=[0u64;7]
+    out.push_bytes(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
+    start_obj(mut out,1u64,mut offsets);out.push_bytes(b"<< /Type /Catalog /Pages 2 0 R >>\nendobj\n")
+    start_obj(mut out,2u64,mut offsets);out.push_bytes(b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n")
+    start_obj(mut out,3u64,mut offsets);out.push_bytes(b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ")
+    point(mut out,pw.to_i64());out.push(32u8);point(mut out,ph.to_i64())
+    out.push_bytes(b"] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>\nendobj\n")
+    start_obj(mut out,4u64,mut offsets);out.push_bytes(b"<< /Type /XObject /Subtype /Image /Width ")
+    decimal(mut out,w.to_u64());out.push_bytes(b" /Height ");decimal(mut out,h.to_u64())
+    out.push_bytes(b" /BitsPerComponent 8 /ColorSpace ")
+    if icc.len>0u64 {out.push_bytes(b"[/ICCBased 6 0 R]")}else if ch==1u32 {out.push_bytes(b"/DeviceGray")}else{out.push_bytes(b"/DeviceRGB")}
+    out.push_bytes(b" /Filter /DCTDecode /Length ");decimal(mut out,jpeg.len())
+    out.push_bytes(b" >>\nstream\n");out.push_bytes(jpeg.view_of());out.push_bytes(b"\nendstream\nendobj\n")
+    let a=pw.to_i64();let b=ph.to_i64()
+    let matrix:[i64;6]=match orientation {
+        2u32 => [-a,0i64,0i64,b,a,0i64],
+        3u32 => [-a,0i64,0i64,-b,a,b],
+        4u32 => [a,0i64,0i64,-b,0i64,b],
+        5u32 => [0i64,-b,-a,0i64,a,b],
+        6u32 => [0i64,-b,a,0i64,0i64,b],
+        7u32 => [0i64,b,a,0i64,0i64,0i64],
+        8u32 => [0i64,b,-a,0i64,a,0i64],
+        _ => [a,0i64,0i64,b,0i64,0i64],
+    }
+    let content:Vec<u8>=Vec.with_capacity_u8(160u64);content.push_bytes(b"q\n")
+    for value in matrix {point(mut content,value);content.push(32u8)}
+    content.push_bytes(b"cm\n/Im0 Do\nQ\n")
+    start_obj(mut out,5u64,mut offsets);out.push_bytes(b"<< /Length ");decimal(mut out,content.len())
+    out.push_bytes(b" >>\nstream\n");out.push_bytes(content.view_of());out.push_bytes(b"endstream\nendobj\n")
+    let count=if icc.len>0u64 {7u64}else{6u64}
+    if icc.len>0u64 {
+        start_obj(mut out,6u64,mut offsets);out.push_bytes(b"<< /N ");decimal(mut out,ch.to_u64())
+        out.push_bytes(b" /Alternate ");if ch==1u32 {out.push_bytes(b"/DeviceGray")}else{out.push_bytes(b"/DeviceRGB")}
+        out.push_bytes(b" /Length ");decimal(mut out,icc.len);out.push_bytes(b" >>\nstream\n")
+        out.push_bytes(icc);out.push_bytes(b"\nendstream\nendobj\n")
+    }
+    let xref=out.len()
+    out.push_bytes(b"xref\n0 ");decimal(mut out,count);out.push_bytes(b"\n0000000000 65535 f \n")
+    for i in 1u64..count {fixed10(mut out,offsets[i]);out.push_bytes(b" 00000 n \n")}
+    out.push_bytes(b"trailer\n<< /Size ");decimal(mut out,count);out.push_bytes(b" /Root 1 0 R >>\nstartxref\n")
+    decimal(mut out,xref);out.push_bytes(b"\n%%EOF\n")
+    out
+}
+@export("jpeg_to_pdf")
+pub fn jpeg_to_pdf(bytes:[u8],icc:[u8],w:u32,h:u32,ch:u32,orientation:u32,pw:u32,ph:u32,mut out:[u8]) -> i32 {
+    if bytes.len<4u64||bytes.len>8_388_608u64||icc.len>8_388_608u64||w==0u32||h==0u32||w.to_u64()*h.to_u64()>4_000_000u64||(ch!=1u32&&ch!=3u32)||orientation<1u32||orientation>8u32||pw<100u32||ph<100u32||pw>14_400_000u32||ph>14_400_000u32 {return -2}
+    let r:Result<Vec<u8>,image.Error> = try {.Ok(checked(bytes,icc,w,h,ch,orientation,pw,ph)?)}catch{e=>.Err(e)}
+    match move r {
+        .Ok(pdf)=> {
+            if pdf.len()>out.len {return -3}
+            let n=pdf.len().to_i32()
+            let _=std.slice.copy_bytes(mut out[0..pdf.len()],pdf.view_of())
+            n
+        },
+        .Err(_)=>-1,
+    }
+}
