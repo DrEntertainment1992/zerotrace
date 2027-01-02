@@ -106,14 +106,16 @@ export function attachTIFFMetadata(raw,m){
  }
  return out;
 }
-export function verifyTIFF16(bytes,m){
+export function verifyTIFF16(bytes,m){return verifyTIFFSamples(bytes,m,16)}
+export function verifyTIFFSamples(bytes,m,depth){
+ if(![8,16].includes(depth)||m.p.depth!==depth)refuse('неверная разрядность');
  const t=readIFD(bytes),w=t.one(256,4),h=t.one(257,4),ch=t.one(277,3),rps=t.one(278,4),alpha=[4,6].includes(m.p.color);
  if(w!==m.p.width||h!==m.p.height||ch!==m.ch||!rps||t.one(284,3)!==1||t.one(259,3)!==8||t.one(262,3)!==([0,4].includes(m.p.color)?1:2))refuse('геометрия TIFF не совпала');
- const bps=t.values(258,3);if(bps.length!==ch||bps.some(n=>n!==16))refuse('TIFF не 16 бит');
+ const bps=t.values(258,3);if(bps.length!==ch||bps.some(n=>n!==depth))refuse('TIFF не '+depth+' бит');
  if(alpha?t.one(338,3)!==2:t.tags.has(338))refuse('альфа изменена');
  const icc=t.tags.get(34675);if(icc&&icc.type!==7||!equal(icc?.bytes||null,m.icc)||!near(resolution(t),m.dpi))refuse('DPI или ICC изменены');
  const offsets=t.values(273,4),lengths=t.values(279,4),strips=Math.ceil(h/rps);if(offsets.length!==strips||lengths.length!==strips)refuse('неверное количество полос TIFF');
- const source=decodeRows(m.p),rowBytes=w*ch*2;
+ const source=decodeRows(m.p),rowBytes=w*ch*(depth/8);
  let maxEnd=0;
  for(let s=0;s<strips;s++){
   const src=stripData(bytes,offsets[s],lengths[s]);if(offsets[s]<maxEnd)refuse('перекрывающиеся полосы');maxEnd=offsets[s]+lengths[s];
@@ -121,7 +123,7 @@ export function verifyTIFF16(bytes,m){
   const decoder=new Unzlib((data,final)=>{
    if(used+data.length>expected)refuse('слишком большая полоса');
    let at=0;while(at<data.length){const y=Math.floor(used/rowBytes),x=used%rowBytes,take=Math.min(rowBytes-x,data.length-at),base=(y0+y)*source.stride+1+x;
-    for(let i=0;i<take;i++)if(data[at+i]!==source.raw[base+i])refuse('изменён 16-битный сэмпл');
+    for(let i=0;i<take;i++)if(data[at+i]!==source.raw[base+i])refuse('изменён '+depth+'-битный сэмпл');
     at+=take;used+=take;
    }
    ended=ended||final;

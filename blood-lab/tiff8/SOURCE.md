@@ -1,0 +1,7 @@
+# Blood PNG8 to TIFF8 (V0.18.7)
+Upstream anomalyco/blood v0.0.30, commit c28f09053cb2fdabfd3bd6ee6aa8222ad3614309. MIT; see ../LICENSE and notices. No upstream codec changes: the local build workspace drops only its test-only verify dependency. Wrapper calls image.png_decode with Libpng conversion and image.tiff_encode in matching gray/gray+alpha/RGB/RGBA layout, big endian chunky Deflate strips. Shared JavaScript TIFF verification independently compares every decoded sample with the input PNG and validates exact compatible ICC, physical DPI and straight alpha. Original remains unchanged. Compatible noninterlaced 8-bit SDR PNG input ≤8 MiB / 4 MP, subject to device/queue budgets; unsupported metadata/layouts use old strict route. Existing PNG16→TIFF16 path stays lossless; HDR to SDR TIFF8 requires explicit user consent.
+Build workspace: put wrapper at tiff8, pinned image package at ../src/pkg/image. workspace.blood at common parent: Workspace { members: ["tiff8", "src/pkg/image"] }. Build from tiff8:
+```
+blood build tiff8lab --target wasm32-unknown-unknown --emit cdylib --release --opt 3 --offline -o tiff8.wasm
+```
+Compiler/toolchain details: ../SOURCE.md, Blood 0.0.30 / LLVM19.1.7. Binary 355989 bytes, SHA-256 f6a7f19512db3eb5dbce9dc491fbc4ea637775da0614bd7e4fed7fc03987491b. No imports. Early compiler/codec remains unaudited independently; do not broaden resource limits without measurements.
