@@ -42,6 +42,9 @@ export function prepareJPEG16(bytes,{allowLoss=false,mobile=false}={}){
   if(alpha){const transparent=c.transparent&&(gray?r===c.transparent[0]:r===c.transparent[0]&&g===c.transparent[1]&&b===c.transparent[2]);
     out[j+3]=hasAlpha?Math.round(view.getUint16(i+(ch-1)*2)/257):transparent?0:255;}
  }
+ return assembleSDRPNG(p,c,out,alpha);
+}
+export function assembleSDRPNG(p,c,out,alpha){
  const header=Uint8Array.from(p.list[0].data);header[8]=8;header[9]=alpha?6:2;
  const colorChunks=c.cicp?[chunk('iCCP',join([new TextEncoder().encode('sRGB'),Uint8Array.of(0,0),zlibSync(standardSRGB())]))]:p.list.filter(v=>['iCCP','sRGB','gAMA','cHRM'].includes(v.type)).map(v=>v.raw);
  const phys=c.derivedDensity?chunk('pHYs',c.derivedDensity):p.list.find(v=>v.type==='pHYs')?.raw;

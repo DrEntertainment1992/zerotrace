@@ -1,0 +1,82 @@
+namespace hdrlab
+
+priv fn clamp(v: f64) -> f64 {
+    if v < 0.0 { 0.0 } else if v > 1.0 { 1.0 } else { v }
+}
+priv fn linear(x: f64, t: u32) -> f64 {
+    if t == 16u32 {
+        let q = std.f64.pow(x, 32.0 / 2523.0)
+        let a = std.f64.max(0.0, q - 3424.0 / 4096.0)
+        let b = std.f64.max(1e-10, 2413.0 / 128.0 - 2392.0 / 128.0 * q)
+        return std.f64.pow(a/b, 16384.0 / 2610.0)
+    }
+    if t == 18u32 {
+        return if x <= 0.5 { x*x/3.0 } else { (std.f64.exp((x-0.55991073)/0.17883277)+0.28466892)/12.0 }
+    }
+    if t == 1u32 { return if x < 0.081 { x/4.5 } else { std.f64.pow((x+0.099)/1.099, 1.0/0.45) } }
+    if x <= 0.04045 { x/12.92 } else { std.f64.pow((x+0.055)/1.055,2.4) }
+}
+priv fn to_srgb(v: f64) -> u8 {
+    let x = clamp(v)
+    let s = if x <= 0.0031308 { 12.92*x } else { 1.055*std.f64.pow(x,1.0/2.4)-0.055 }
+    (clamp(s)*255.0+0.5).to_u8()
+}
+// The linear sRGB transfer is monotonic. A 4096-cell coarse table changes
+// by at most one 8-bit code in each cell; compare to the exact inverse
+// half-code boundary to decide that last bit without a pow per channel.
+priv fn fast_srgb(v: f64, bins: [u8], thresholds: [f64]) -> u8 {
+    let x = clamp(v)
+    let i = (x*4096.0).to_u64()
+    let val = bins[i]
+    if val < 255u8 && x >= thresholds[val.to_u64()] { val+1u8 } else { val }
+}
+priv fn shoulder(r: f64,g: f64,b: f64) -> f64 {
+    let y = 0.2126*r+0.7152*g+0.0722*b
+    if y <= 0.75 { 1.0 } else { (0.75+0.25*(1.0-std.f64.exp(-(y-0.75)/0.25)))/y }
+}
+priv fn map_checked(bytes: [u8],w:u32,h:u32,ch:u32,prim:u32,t:u32,mut out:[u8]) -> i32 fails { image.Error } {
+    let img = image.png_decode_16(bytes,image.Caps { max_pixels: 4_000_000 })?
+    if img.width != w || img.height != h || img.color.channels().to_u32() != ch { fail image.Error.Malformed }
+    let table: Vec<f32> = Vec.filled(65536u64, 0.0f32)
+    let reference = if t==16u32 { 203.0/10000.0 } else if t==18u32 { linear(0.75,18u32) } else { 1.0 }
+    for i in 0u64..65536u64 { table[i]=(linear(i.to_f64()/65535.0,t)/reference).to_f32() }
+    let bins: Vec<u8> = Vec.filled(4097u64, 0u8)
+    let thresholds: Vec<f64> = Vec.filled(255u64, 0.0)
+    for i in 0u64..4097u64 { bins[i] = to_srgb(i.to_f64()/4096.0) }
+    for i in 0u64..255u64 {
+        let q = (i.to_f64()+0.5)/255.0
+        thresholds[i] = if q <= 0.04045 { q/12.92 } else { std.f64.pow((q+0.055)/1.055,2.4) }
+    }
+    let bin_view=bins.view_of()
+    let threshold_view=thresholds.view_of()
+    let mat: [f64;9] = if prim==9u32 { [1.660491,-0.587641,-0.07285,-0.12455,1.1329,-0.00835,-0.018151,-0.100579,1.11873] } else if prim==12u32 { [1.22494,-0.22494,0.0,-0.042057,1.042057,0.0,-0.019638,-0.078636,1.098274] } else { [1.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,1.0] }
+    let samples=img.samples.view_of()
+    let stride=1u64+w.to_u64()*ch.to_u64()
+    for y in 0u64..h.to_u64() {
+        out[y*stride]=0u8
+        for x in 0u64..w.to_u64() {
+            let i=(y*w.to_u64()+x)*ch.to_u64()
+            let j=y*stride+1u64+x*ch.to_u64()
+            let r=table[samples[i].to_u64()].to_f64()
+            let g=table[samples[i+1u64].to_u64()].to_f64()
+            let b=table[samples[i+2u64].to_u64()].to_f64()
+            let lr=mat[0]*r+mat[1]*g+mat[2]*b
+            let lg=mat[3]*r+mat[4]*g+mat[5]*b
+            let lb=mat[6]*r+mat[7]*g+mat[8]*b
+            let scale=if t==16u32||t==18u32 { shoulder(lr,lg,lb) } else { 1.0 }
+            out[j]=fast_srgb(lr*scale,bin_view,threshold_view)
+            out[j+1u64]=fast_srgb(lg*scale,bin_view,threshold_view)
+            out[j+2u64]=fast_srgb(lb*scale,bin_view,threshold_view)
+            if ch==4u32 { out[j+3u64]=((samples[i+3u64].to_u32()+128u32)/257u32).to_u8() }
+        }
+    }
+    0
+}
+
+@export("hdr_to_rows")
+pub fn hdr_to_rows(bytes:[u8],w:u32,h:u32,ch:u32,prim:u32,t:u32,mut out:[u8]) -> i32 {
+    let count=w.to_u64()*h.to_u64()
+    if w==0u32||h==0u32||count>4_000_000u64||(ch!=3u32&&ch!=4u32)||(prim!=1u32&&prim!=9u32&&prim!=12u32)||(t!=1u32&&t!=13u32&&t!=16u32&&t!=18u32)||out.len!=(w.to_u64()*ch.to_u64()+1u64)*h.to_u64() { return -2 }
+    let result: Result<i32,image.Error> = try { .Ok(map_checked(bytes,w,h,ch,prim,t,mut out)?) } catch { e => .Err(e) }
+    match result { .Ok(v)=>v, .Err(_)=>-1 }
+}

@@ -1,5 +1,5 @@
-import {tryBloodFile,canTryBlood} from './blood-jpeg-client.mjs?v=0183';
-export {createBloodBatch} from './blood-jpeg-client.mjs?v=0183';
+import {tryBloodFile,canTryBlood} from './blood-jpeg-client.mjs?v=0184';
+export {createBloodBatch} from './blood-jpeg-client.mjs?v=0184';
 import {checkConverterSize} from './converter-limits.mjs?v=017';
 import {localPDFTask} from './pdf-local-range.mjs?v=017';
 import {inspectFile,imageInfo,planSize,limits,MAX_RESULTS,MiB} from './formats.js?v=007';
@@ -54,7 +54,7 @@ export async function makeArchive(files,remaining=MAX_RESULTS,signal){
 }
 function waitWorker(input,type,target,options,policy,signal,onProgress=()=>{}){
  abortCheck(signal);return new Promise((ok,fail)=>{
-  const w=new Worker(new URL('./magick-worker.js?v=0178',import.meta.url),{type:'module'});
+  const w=new Worker(new URL('./magick-worker.js?v=0184',import.meta.url),{type:'module'});
   let done=false;const finish=(error,result)=>{if(done)return;done=true;clearTimeout(timer);signal?.removeEventListener('abort',cancel);w.terminate();error?fail(error):ok(result)};
   const cancel=()=>finish(new DOMException('Отменено','AbortError'));
   const timer=setTimeout(()=>finish(Error('Лимит времени обработки; попробуйте меньшее изображение.')),60000);

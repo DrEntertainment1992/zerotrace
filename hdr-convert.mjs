@@ -1,7 +1,7 @@
 // Explicit compatibility conversion for supported 16-bit PNG sources.
 // Keep the strict ordinary ImageMagick path unchanged. Only the user's
 // explicit opt-in permits lower precision and unsupported metadata loss.
-import {prepareJPEG16} from './jpeg16.mjs?v=0180';
+import {prepareJPEG16} from './jpeg16.mjs?v=0184';
 import {parsePNG,pngICC,chunk} from './png-depth.mjs';
 import {densityChunkData} from './png-exif.mjs';
 import {standardSRGB} from './srgb-reference.js';
@@ -12,7 +12,18 @@ function join(parts){const out=new Uint8Array(parts.reduce((n,p)=>n+p.length,0))
 export function prepareHDRRaster(input,target,{allowLoss=false,mobile=false}={}){
  if(!TARGETS.has(target))throw Error('Неподдерживаемый совместимый формат');
  if(!allowLoss)throw Error('Подтвердите преобразование 16-битного PNG в 8 бит в предупреждении под файлом.');
- const prepared=prepareJPEG16(input,{allowLoss:true,mobile});
+ return adaptPrepared(prepareJPEG16(input,{allowLoss:true,mobile}),target);
+}
+export async function prepareHDRRasterAuto(input,target,{allowLoss=false,mobile=false,policy,options={},init}={}){
+ if(!allowLoss||!TARGETS.has(target))return prepareHDRRaster(input,target,{allowLoss,mobile});
+ if(options.disableBlood!==true&&policy){try{
+  const {prepareBloodHDR,loadBloodHDR}=await import('./blood-lab/hdr/core.mjs?v=0184');
+  const prepared=await prepareBloodHDR(input,policy,options,init||loadBloodHDR);
+  return adaptPrepared(prepared,target);
+ }catch{/* Same old explicit-consent conversion on an unsupported input or WASM failure. */}}
+ return prepareHDRRaster(input,target,{allowLoss,mobile});
+}
+function adaptPrepared(prepared,target){
  const png=parsePNG(prepared.bytes),profile=pngICC(png);
  const removeDpi=['WebP','AVIF','ICO'].includes(target)&&!!prepared.dpi;
  const removeICC=target==='ICO'&&!!profile;
@@ -37,6 +48,6 @@ export function describeHDRRaster(result,p){
  if(p.colorConverted||p.removeICC)m.iccPreserved=false;
  if(p.removeDpi)m.outputDpi=null;
  if(p.removeICC){m.iccPresent=false;m.profileBytes=0;}
- m.note='PNG 16 бит → '+p.target+' 8 бит. '+(p.hdr?'HDR преобразован в SDR sRGB; яркость и цветовой охват изменены. ':p.colorConverted?'Цветовое кодирование преобразовано в sRGB. ':p.removeICC?'Точность пикселей снижена. ':'Точность пикселей снижена; совместимый ICC сохранён, если присутствовал. ')+(p.removeDpi?'Физический DPI не сохраняется в этом формате. ':p.roundDpi?'DPI округлён до целого для JPEG. ':'')+(p.removeICC?'ICO использует sRGB без гарантии встроенного ICC. ':'')+(p.target==='JPEG'&&p.alpha?'Прозрачность сведена на белый фон. ':'')+(p.target==='ICO'?'Размер изменён до размера значка. ':'')+'Исходный файл не изменён.';
+ m.note=(p.engine==='blood-hdr'?'Blood: обработка цвета HDR/cICP. ':'')+'PNG 16 бит → '+p.target+' 8 бит. '+(p.hdr?'HDR преобразован в SDR sRGB; яркость и цветовой охват изменены. ':p.colorConverted?'Цветовое кодирование преобразовано в sRGB. ':p.removeICC?'Точность пикселей снижена. ':'Точность пикселей снижена; совместимый ICC сохранён, если присутствовал. ')+(p.removeDpi?'Физический DPI не сохраняется в этом формате. ':p.roundDpi?'DPI округлён до целого для JPEG. ':'')+(p.removeICC?'ICO использует sRGB без гарантии встроенного ICC. ':'')+(p.target==='JPEG'&&p.alpha?'Прозрачность сведена на белый фон. ':'')+(p.target==='ICO'?'Размер изменён до размера значка. ':'')+'Исходный файл не изменён.';
  return result;
 }

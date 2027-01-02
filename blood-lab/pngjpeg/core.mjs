@@ -3,7 +3,7 @@
 // existing, explicitly authorized 16-bit-to-SDR preparation before encoding.
 import {parsePNG,pngICC,dpiOf,decodeRows} from '../../png-depth.mjs';
 import {readPNGExif} from '../../png-exif.mjs';
-import {prepareHDRRaster,describeHDRRaster} from '../../hdr-convert.mjs?v=0180';
+import {prepareHDRRasterAuto,describeHDRRaster} from '../../hdr-convert.mjs?v=0184';
 import {jpegMetadata} from '../jpeg/png-convert.mjs';
 import {bloodDecode,inspectJPEG} from '../jpeg/core.mjs';
 import {planSize,MAX_RESULTS} from '../../formats.js';
@@ -108,7 +108,7 @@ export async function pilotPNGJPEG(input,policy,options={},init,report=()=>{}){
  if(original.depth===16){
   if(options.allowHDRRaster!==true)refuse('требуется подтверждение совместимости');
   report('Подготовка SDR-копии без изменения исходника');
-  prepared=prepareHDRRaster(input,'JPEG',{allowLoss:true,mobile:!!policy.mobile});bytes=prepared.bytes;
+  prepared=await prepareHDRRasterAuto(input,'JPEG',{allowLoss:true,mobile:!!policy.mobile,policy,options,init});bytes=prepared.bytes;
  }
  const m=checkPNG8(bytes,prepared?undefined:original);
  if(32*pixels+bytes.length+input.length+3*(m.icc?.length||0)+32*MiB>policy.budget)refuse('лимит памяти');

@@ -1,0 +1,6 @@
+Package {
+ name: "hdrlab"
+ caps: []
+ deps: [Dep { name: "image", source: .Path { path: "../src/pkg/image" } }]
+ ffi: Ffi { symbols: ["hdr_to_rows"] }
+}

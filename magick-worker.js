@@ -11,9 +11,9 @@ self.onmessage=async e=>{
   self.postMessage({progress:info.width+'×'+info.height+', локальный кодек'});
   if(type==='PNG'&&target==='PDF'&&src[24]===16){if(options?.resize&&Math.max(info.width,info.height)>Number(options.resize))throw Error('Для исходного 16-битного PNG выберите размер «Оригинал».');const r=await export16PDF(src,!!policy.mobile,{preserveHDR:true,remaining:options?.remaining});self.postMessage(r,[r.bytes.buffer]);return}
   if(type==='PNG'&&['JPEG','TIFF','WebP','AVIF','ICO'].includes(target)&&info.bits?.[0]===16){
-   const {prepareHDRRaster,describeHDRRaster}=await import('./hdr-convert.mjs?v=0178');
+   const {prepareHDRRasterAuto,describeHDRRaster}=await import('./hdr-convert.mjs?v=0184');
    self.postMessage({progress:'Готовим совместимую 8-битную копию; исходный PNG не меняется.'});
-   const prepared=prepareHDRRaster(src,target,{allowLoss:options?.allowHDRRaster===true,mobile:!!policy.mobile});
+   const prepared=await prepareHDRRasterAuto(src,target,{allowLoss:options?.allowHDRRaster===true,mobile:!!policy.mobile,policy,options});
    planSize(info,options,policy);
    await initMagick(await loadWasm(),policy);
    const r=describeHDRRaster(convertMagick(prepared.bytes,'PNG',target,{...options,jpeg16RGB:target==='JPEG',hdrRasterRGB:target==='TIFF'},policy),prepared);
