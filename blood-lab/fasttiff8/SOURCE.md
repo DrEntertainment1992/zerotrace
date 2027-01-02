@@ -1,0 +1,7 @@
+# Blood optimized PNG8 / JPEG to TIFF8 (V0.19.5)
+Upstream anomalyco/blood v0.0.30, commit c28f09053cb2fdabfd3bd6ee6aa8222ad3614309. MIT; see ../LICENSE and notices. No upstream files changed. Copy zerotrace_fast_tiff.blood into pinned src/pkg/image (superset of V0.19.4 encoder: RGB, RGBA, Gray, GrayAlpha); uses existing TIFF directory helpers and DEFLATE codec. The shared WASM implements existing PNG8 and JPEG decoder ABIs (including eight EXIF orientations) and optimized TIFF8 writer: 128 KiB strips, adaptive raw/Deflate/Predictor 2, level 1, reusable scratch. JS keeps strict source gates, independent comparison of every decoded or reversible predictor difference sample, compatible ICC and physical DPI to 0.0001. PNG16 uses unchanged previous native codec; HDR prepares SDR only after existing explicit consent, never silently downgrades. Incompatible, larger or failed native files retain previous converter. Pilot ≤8 MiB / 4 MP subject to memory and result budget.
+Build workspace: put fasttiff8 beside src/pkg/image; copy zerotrace_fast_tiff.blood there, remove only test-only verify dependency. Workspace { members: ["fasttiff8", "src/pkg/image"] }. From fasttiff8:
+```
+blood build fasttiff8lab --target wasm32-unknown-unknown --emit cdylib --release --opt 3 --offline -o fasttiff8.wasm
+```
+Blood 0.0.30 / LLVM19.1.7; see ../SOURCE.md. Binary 490259 bytes, SHA-256 a511565a05fe957b3bcb761312f6b4d2eaf6c4ee7c699430d1295718c29fb5bc. No imports.

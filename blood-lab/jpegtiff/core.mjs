@@ -1,7 +1,7 @@
 // Direct JPEG decode + TIFF Deflate, no intermediate PNG or re-encoding JPEG.
 import {checkPilotJPEG} from '../../blood-jpeg-pilot.mjs';
 import {orientXY} from '../jpeg/png-convert.mjs';
-import {attachTIFFMetadata,verifyICC,verifyTIFFSamples} from '../tiff16/core.mjs?v=0189';
+import {attachTIFFMetadata,verifyICC,verifyTIFFSamples} from '../tiff16/core.mjs?v=0194';
 import {MAX_RESULTS,planSize} from '../../formats.js';
 const MiB=1048576,MAX=4_000_000;
 const refuse=s=>{throw Error('Blood JPEG TIFF: '+s)};

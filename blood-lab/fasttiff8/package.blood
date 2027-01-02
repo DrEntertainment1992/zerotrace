@@ -1,0 +1,6 @@
+Package {
+ name: "fasttiff8lab"
+ caps: []
+ deps: [Dep { name: "image", source: .Path { path: "../src/pkg/image" } }]
+ ffi: Ffi { symbols: ["png8_to_tiff", "jpeg_to_tiff"] }
+}
