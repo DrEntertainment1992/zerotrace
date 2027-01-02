@@ -1,0 +1,6 @@
+Package {
+ name: "webpencodelab"
+ caps: []
+ deps: [Dep { name: "image", source: .Path { path: "../src/pkg/image" } }]
+ ffi: Ffi { symbols: ["raster_to_webp","decode_webp"] }
+}

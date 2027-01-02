@@ -1,0 +1,7 @@
+# Blood PNG8 / JPEG / still GIF to lossless WebP (V0.19.6)
+Upstream anomalyco/blood v0.0.30, commit c28f09053cb2fdabfd3bd6ee6aa8222ad3614309. MIT; see ../LICENSE and notices. No upstream codec algorithms changed. Place zerotrace_still_bridge.blood in pinned src/pkg/image. Native Blood decodes PNG8/JPEG/still GIF, applies all eight JPEG EXIF orientations, and encodes exact VP8L; separate decoder round-trip checks every RGBA value including RGB beneath zero alpha. PNG samples and GIF palette are additionally independently checked in JS; external Pillow/libwebp/libjpeg reference tests. JS inserts exact compatible ICC as VP8X ICCP without altering compressed payload. No physical DPI supported by WebP, so sources with known DPI are not silently converted; existing incompatibility handling remains. Existing quality 100% already encodes VP8L in ImageMagick; quality 75/90 still use current lossy path. Unsupported/animated/large/failed inputs use existing converter. Pilot ≤8 MiB / 4 MP subject to memory and result budget, original source untouched.
+Build workspace: put webpencode beside src/pkg/image; copy bridge there, remove only test-only verify dependency. Workspace { members: ["webpencode", "src/pkg/image"] }. From webpencode:
+```
+blood build webpencodelab --target wasm32-unknown-unknown --emit cdylib --release --opt 3 --offline -o webpencode.wasm
+```
+Blood 0.0.30 / LLVM19.1.7; see ../SOURCE.md. Binary 556927 bytes, SHA-256 d5e061d25f0d89b4eaa40cea2be76903ee4ccd26b2f3f88e3c9e6d8bae3be7c6. No imports.
