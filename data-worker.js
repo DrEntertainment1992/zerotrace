@@ -1,6 +1,6 @@
-import {convertData,packData} from './data-core.js?v=0213';
-import {loadBloodCSV} from './blood-lab/csv/core.mjs?v=0213';
-import {loadBloodXLSX} from './blood-lab/xlsx/core.mjs?v=0213';
+import {convertData,packData} from './data-core.js?v=0214';
+import {loadBloodCSV} from './blood-lab/csv/core.mjs?v=0214';
+import {loadBloodXLSX} from './blood-lab/xlsx/core.mjs?v=0214';
 import {loadBloodZIP} from './blood-lab/zip/core.mjs?v=0188';
 self.onmessage=async({data})=>{try{
  let count=0;const codec=(data.pack||data.type==='ZIP')?await loadBloodZIP():null;
@@ -8,7 +8,11 @@ self.onmessage=async({data})=>{try{
  const csvCodec=(['CSV','TSV'].includes(data.type)||['CSV','TSV'].includes(data.target)&&['JSON','XLSX'].includes(data.type))&&data.input?.byteLength>=32768?loadBloodCSV:null;
  const xlsxCodec=data.target==='XLSX'&&['CSV','TSV','JSON'].includes(data.type)&&data.input?.byteLength>=32768?loadBloodXLSX:null;
  const xlsxReader=data.type==='XLSX'&&data.input?.byteLength>=32768?loadBloodXLSX:null;
- const results=data.pack?packData(data.files,data.remaining,codec):['DOCX','TXT','HTML'].includes(data.type)?await (await import('./doc-core.js?v=007')).convertDocument(data):await convertData({...data,zipCodec:codec,csvCodec,xlsxCodec,xlsxReader});
+ let results=null;
+ if(!data.pack&&data.type==='DOCX'&&data.target==='TXT'&&data.input?.byteLength>=32768){
+  try{const docx=await (await import('./blood-lab/docx/core.mjs?v=0214')).loadBloodDOCX();if(docx)results=docx.convert(data)}catch{}
+ }
+ if(!results)results=data.pack?packData(data.files,data.remaining,codec):['DOCX','TXT','HTML'].includes(data.type)?await (await import('./doc-core.js?v=007')).convertDocument(data):await convertData({...data,zipCodec:codec,csvCodec,xlsxCodec,xlsxReader});
  if(count)for(const r of results)if(r.metadata.kind==='archive')r.metadata.note+=' · Blood DEFLATE, записей: '+count;
  self.postMessage({results},results.map(r=>r.bytes.buffer))
 }catch(e){self.postMessage({error:e.message||String(e)})}};

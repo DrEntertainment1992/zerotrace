@@ -1,0 +1,9 @@
+# Blood DOCX → TXT reader (V0.21.4)
+
+Upstream anomalyco/blood v0.0.30 commit c28f09053cb2fdabfd3bd6ee6aa8222ad3614309; MIT (see ../LICENSE and notices). Uses unmodified pkg/zip and pkg/xml.Scanner. The native module opens the bounded ZIP archive, extracts word/document.xml, decodes XML entities and UTF-8, and emits plain TXT with paragraph/newline, explicit list markers and table cell/row separators. A separate bounded JS lexical verifier checks the native output against the document XML, including namespaces, supported nesting, all extracted text and separators; ZIP CRC and source bounds are checked independently. The scope is compatible simple WordprocessingML prefixed w:, with no drawings, tracked deletion, embedded or nested tables, rich fields or other unknown structures. Unsupported XML, documents below 32 KiB and above 8 MiB, DOCX→HTML and TXT/HTML→DOCX remain on the existing path. No network file transfer. Compressed input ≤8 MiB, expanded archive ≤32 MiB, document XML ≤8 MiB, ≤20,000 blocks, ≤100 nesting depth.
+
+Build workspace: put docxlab beside src/pkg/zip and src/pkg/xml. Workspace { members: ["docxlab", "src/pkg/zip", "src/pkg/xml"] }. From docxlab:
+```
+blood build docxlab --target wasm32-unknown-unknown --emit cdylib --release --opt 3 --offline -o docx.wasm
+```
+Blood 0.0.30 / LLVM 19.1.7. Binary 234427 bytes, SHA-256 2a3c46814bf8e19071f4cd8cb2ec8ea4b3fe9e7443403aa798213cf6982d0857. No imports.

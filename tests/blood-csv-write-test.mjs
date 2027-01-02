@@ -61,7 +61,7 @@ test('worker JSON -> TSV native writer, small-file JS path',async()=>{
  const originalFetch=globalThis.fetch,originalSelf=globalThis.self;let result;
  try{
   globalThis.fetch=async url=>new Response(await fs.readFile(new URL(url)),{status:200});globalThis.self={postMessage(v){result=v}};
-  await import('../data-worker.js?v=0213');
+  await import('../data-worker.js?v=0214');
   const input=encode(JSON.stringify(Array.from({length:1000},()=>['данные длинная строка',123,false])));
   await self.onmessage({data:{input:input.buffer,type:'JSON',target:'TSV',name:'data.json'}});assert.equal(result.results[0].metadata.writer,'blood-csv');
   await self.onmessage({data:{input:encode('[[1]]').buffer,type:'JSON',target:'CSV',name:'tiny.json'}});assert.equal(result.results[0].metadata.writer,undefined);

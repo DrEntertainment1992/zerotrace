@@ -1,0 +1,110 @@
+namespace docxlab
+
+priv fn same(a:[u8],b:[u8]) -> bool {
+    if a.len!=b.len {return false}
+    for i in 0u64..a.len {if a[i]!=b[i] {return false}}
+    true
+}
+priv fn extract(data:[u8],cap:u64) -> Option<Vec<u8>> fails {xml.Error} {
+    if data.len==0u64||data.len>8_388_608u64 {return .None}
+    let s=xml.Scanner.with_options(xml.Options {max_token_bytes:8_388_608u64,max_attributes:128u64,max_buffer_bytes:8_388_608u64,reject_duplicate_attrs:true})
+    s.try_push(data)?;s.finish()
+    let out:Vec<u8>=Vec.with_capacity_u8(if data.len<cap {data.len}else{cap})
+    let para:Vec<u8>=[]
+    let decoded=std.bytes.Bytes.new()
+    let body=false;let in_para=false;let in_text=false;let list=false
+    let table=false;let row=false;let cell=false
+    let blocks=0u64;let rows=0u64;let cells=0u64;let paragraphs=0u64
+    let depth=0u64
+    loop {
+        match s.next()? {
+            .Eof=>break,
+            .NeedMore=>{return .None},
+            .Token {token}=>{
+                let buf=s.buffer()
+                if token.kind is .Text {
+                    if in_text&&in_para&&body {
+                        let value=token.content(buf)
+                        decoded.clear();xml.decode_into(value,mut decoded)
+                        para.push_bytes(decoded.view_of())
+                    }
+                }else if token.kind is .Declaration || token.kind is .Cdata {return .None}
+                else if token.kind is .StartTag || token.kind is .EmptyTag || token.kind is .EndTag {
+                    let name=token.qualified(buf)
+                    let opening=token.kind is .StartTag || token.kind is .EmptyTag
+                    let closing=token.kind is .EndTag || token.kind is .EmptyTag
+                    if opening {
+                        depth+=1u64;if depth>100u64 {return .None}
+                        if same(name,b"w:body") {body=true}
+                        else if body {
+                            if same(name,b"w:tbl") {
+                                if table||in_para {return .None}
+                                if blocks>0u64 {out.push(10u8)};blocks+=1u64;table=true;rows=0u64
+                            }else if same(name,b"w:tr") {
+                                if !table||row||in_para {return .None}
+                                if rows>0u64 {out.push(10u8)};rows+=1u64;row=true;cells=0u64
+                            }else if same(name,b"w:tc") {
+                                if !row||cell||in_para {return .None}
+                                if cells>0u64 {out.push(9u8)};cells+=1u64;cell=true;paragraphs=0u64
+                            }else if same(name,b"w:p") {
+                                if in_para||table&&!cell {return .None}
+                                para.clear();in_para=true;in_text=false;list=false
+                            }else if same(name,b"w:t") {
+                                if !in_para||in_text {return .None};in_text=true
+                            }else if in_para&&same(name,b"w:numPr") {list=true}
+                            else if in_para&&same(name,b"w:tab") {para.push(9u8)}
+                            else if in_para&&(same(name,b"w:br")||same(name,b"w:cr")) {para.push(10u8)}
+                            else if same(name,b"w:del")||same(name,b"w:drawing")||same(name,b"w:object")||same(name,b"w:pict") {return .None}
+                        }
+                    }
+                    if closing {
+                        if depth==0u64 {return .None};depth-=1u64
+                        if body {
+                            if same(name,b"w:t") {in_text=false}
+                            else if same(name,b"w:p") {
+                                if !in_para {return .None}
+                                if cell {if paragraphs>0u64 {out.push(10u8)};paragraphs+=1u64}
+                                else {if blocks>0u64 {out.push(10u8)};blocks+=1u64}
+                                if list {out.push_bytes(b"\xe2\x80\xa2 ")}
+                                out.push_bytes(para.view_of());in_para=false;in_text=false
+                            }else if same(name,b"w:tc") {cell=false}
+                            else if same(name,b"w:tr") {row=false}
+                            else if same(name,b"w:tbl") {table=false}
+                            else if same(name,b"w:body") {body=false}
+                        }
+                    }
+                }
+                if out.len()>cap||para.len()>cap||blocks>20_000u64 {return .None}
+            },
+        }
+    }
+    if depth!=0u64||in_para||table||row||cell||blocks==0u64 {return .None}
+    .Some(move out)
+}
+priv fn read_doc(input:[u8]) -> Vec<u8> fails {zip.Error} {
+    let opts=zip.Options {max_entries:300u64,max_archive_bytes:8_388_608u64,max_entry_bytes:33_554_432u64,max_inflated_bytes:33_554_432u64,max_inflate_bytes:8_388_608u64}
+    let a=zip.Archive.from_bytes_with(input,opts)?
+    zip.Archive.bytes(a,"word/document.xml",opts)?
+}
+@export("docx_to_text")
+pub fn docx_to_text(input:[u8],mut out:[u8]) -> i32 {
+    if input.len<256u64||input.len>8_388_608u64||out.len==0u64||out.len>8_468_608u64 {return -2}
+    let source:Result<Vec<u8>,zip.Error>=try {.Ok(read_doc(input)?)}catch{e=>.Err(e)}
+    match move source {
+        .Err(_)=>-1,
+        .Ok(data)=>{
+            let result:Result<Option<Vec<u8>>,xml.Error>=try {.Ok(extract(data.view_of(),out.len)?)}catch{e=>.Err(e)}
+            match move result {
+                .Err(_)=>-1,
+                .Ok(value)=>match move value {
+                    .None=>-1,
+                    .Some(bytes)=>{
+                        if bytes.len()>out.len {return -3}
+                        let n=bytes.len().to_i32()
+                        let _=std.slice.copy_bytes(mut out[0..bytes.len()],bytes.view_of());n
+                    },
+                },
+            }
+        },
+    }
+}

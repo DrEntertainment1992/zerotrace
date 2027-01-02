@@ -97,5 +97,5 @@ export async function makeBloodCSV(bytes){
  },get heapBytes(){return e.memory.buffer.byteLength}};
 }
 export async function loadBloodCSV(){
- try{const r=await fetch(new URL('./csv.wasm?v=0213',import.meta.url),{credentials:'same-origin'});if(!r.ok)return null;return await makeBloodCSV(await r.arrayBuffer())}catch{return null}
+ try{const r=await fetch(new URL('./csv.wasm?v=0214',import.meta.url),{credentials:'same-origin'});if(!r.ok)return null;return await makeBloodCSV(await r.arrayBuffer())}catch{return null}
 }
