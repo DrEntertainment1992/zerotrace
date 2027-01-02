@@ -2,5 +2,5 @@ Package {
  name: "csvlab"
  caps: []
  deps: [Dep { name: "csv", source: .Path { path: "../src/pkg/csv" } }]
- ffi: Ffi { symbols: ["table_to_json"] }
+ ffi: Ffi { symbols: ["table_to_json", "table_to_delimited", "rows_to_delimited"] }
 }

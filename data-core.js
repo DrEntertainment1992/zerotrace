@@ -32,11 +32,13 @@ export function parseJSON(s){
  }else throw Error('Смешанные или вложенные структуры JSON не поддерживаются');
  shape(rows);return rows;
 }
-export function serializeCSV(rows,sep){
- const format=v=>{if(v===null)return '';let s=String(v);
+export function csvValue(v){if(v===null)return '';let s=String(v);
  // CSV is opened by spreadsheets; prevent interpreting text as a formula.
  if(typeof v==='string'&&(/^[\t\r\n]/.test(s)||/^\s*[=+\-@＝＋－＠]/u.test(s)&&!/^[-+]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][-+]?\d+)?$/.test(s)))throw Error('Потенциальная формула в текстовой ячейке: экспорт CSV/TSV отклонён, используйте XLSX или JSON');
- return /["\r\n]/.test(s)||s.includes(sep)?'"'+s.replaceAll('"','""')+'"':s};
+ return s;
+}
+export function serializeCSV(rows,sep){
+ const format=v=>{const s=csvValue(v);return /["\r\n]/.test(s)||s.includes(sep)?'"'+s.replaceAll('"','""')+'"':s};
  return '\uFEFF'+rows.map(r=>r.map(format).join(sep)).join('\r\n')+(rows.length?'\r\n':'');
 }
 let xlsx;
@@ -71,10 +73,10 @@ export async function convertData({input,type,target,name,remaining=100*MiB,zipC
   const files=unpackZip(b,{limit:Math.min(remaining,60*MiB),maxEntries:100,codec:zipCodec});let seen=new Set();if(!files.length)throw Error('ZIP не содержит файлов');
   return files.map((f,i)=>{let n=safeName(f.name.split('/').pop());if(seen.has(n.toLowerCase()))n=(i+1)+'-'+n;while(seen.has(n.toLowerCase()))n='_'+n;seen.add(n.toLowerCase());return {name:n,bytes:f.bytes,mime:'application/octet-stream',metadata:{kind:'archive',note:'Путь в ZIP: '+f.name+' · CRC32 проверен'}}});
  }
- let sheets,nativeTable=null;
+ let sheets,nativeTable=null,sourceSep=null;
  if(type==='XLSX')sheets=await readXlsx(b);
  else if(type==='JSON')sheets=[{rows:parseJSON(decode(b))}];
- else if(type==='TSV'||type==='CSV'){const source=decode(b),sep=type==='TSV'?'\t':delimiter(source);
+ else if(type==='TSV'||type==='CSV'){const source=decode(b),sep=type==='TSV'?'\t':delimiter(source);sourceSep=sep;
   if(csvCodec)try{nativeTable=csvCodec.parse(b,source,sep)}catch{nativeTable=null}
   sheets=[{rows:nativeTable?nativeTable.rows:parseCSV(source,sep)}];
  }
@@ -82,10 +84,16 @@ export async function convertData({input,type,target,name,remaining=100*MiB,zipC
  const output=[];let total=0;
  for(let i=0;i<sheets.length;i++){
   const {name:sheet,rows,formulas=0}=sheets[i],dimensions=shape(rows);
-  let bytes;if(target==='XLSX')bytes=await writeXlsx(rows);else if(target==='JSON')bytes=nativeTable?nativeTable.json:encode(JSON.stringify(rows));else if(target==='CSV'||target==='TSV')bytes=encode(serializeCSV(rows,target==='TSV'?'\t':','));else throw Error('Неизвестный формат таблицы');
+  let bytes,nativeWriter=false;if(target==='XLSX')bytes=await writeXlsx(rows);else if(target==='JSON')bytes=nativeTable?nativeTable.json:encode(JSON.stringify(rows));else if(target==='CSV'||target==='TSV'){
+   const sep=target==='TSV'?'\t':',';
+   if(csvCodec){const normalized=rows.map(r=>r.map(csvValue));
+    try{bytes=sourceSep!==null?csvCodec.writeSource(b,normalized,sourceSep,sep):csvCodec.writeRows(normalized,sep);nativeWriter=true}catch{}
+   }
+   if(!nativeWriter)bytes=encode(serializeCSV(rows,sep));
+  }else throw Error('Неизвестный формат таблицы');
   total+=bytes.length;if(total>remaining)throw Error('Результаты превышают предел');
   const suffix=sheets.length>1?'-'+(i+1)+'-'+safeName(sheet):'';
-  output.push({name:base+suffix+'.'+target.toLowerCase(),bytes,mime:mime[target],metadata:{kind:'table',...dimensions,...(nativeTable?{engine:'blood-csv'}:{}),note:(nativeTable?'Blood: проверены все исходные строковые значения. ':'')+(sheet?'Лист: '+sheet+'. ':'')+'Только значения; форматирование и формулы не переносятся.'+(formulas?' Сохранённые результаты формул: '+formulas+'.':'')}});
+  output.push({name:base+suffix+'.'+target.toLowerCase(),bytes,mime:mime[target],metadata:{kind:'table',...dimensions,...(nativeTable?{engine:'blood-csv'}:nativeWriter?{engine:'blood-csv-write'}:{}),...(nativeWriter?{writer:'blood-csv'}:{}),note:(nativeTable?'Blood: проверены все исходные строковые значения. ':'')+(nativeWriter?'Blood: запись CSV/TSV проверена побайтно. ':'')+(sheet?'Лист: '+sheet+'. ':'')+'Только значения; форматирование и формулы не переносятся.'+(formulas?' Сохранённые результаты формул: '+formulas+'.':'')}});
  }
  return output;
 }

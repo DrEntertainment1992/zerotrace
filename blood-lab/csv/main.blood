@@ -60,3 +60,88 @@ pub fn table_to_json(input:[u8],delimiter:u32,mut out:[u8]) -> i32 {
     let _=std.slice.copy_bytes(mut out[0..bytes.len()],bytes.view_of())
     bytes.len().to_i32()
 }
+
+// Exactly the existing ZeroTrace dialect: UTF-8 BOM, minimal quoting,
+// CRLF including the last row, even for an empty row.
+priv fn append_field(mut bytes:Vec<u8>,field:[u8],sep:u8) {
+    let quote=false
+    for v in field {if v==sep||v==34u8||v==13u8||v==10u8 {quote=true;break}}
+    if !quote {bytes.push_bytes(field);return}
+    bytes.push(34u8)
+    let start=0u64
+    for i in 0u64..field.len {
+        if field[i]==34u8 {
+            bytes.push_bytes(field[start..i+1u64]);bytes.push(34u8);start=i+1u64
+        }
+    }
+    if start<field.len {bytes.push_bytes(field[start..field.len])}
+    bytes.push(34u8)
+}
+
+@export("table_to_delimited")
+pub fn table_to_delimited(input:[u8],source_sep:u32,dest_sep:u32,mut out:[u8]) -> i32 {
+    if input.len>8_388_608u64||out.len<3u64||out.len>26_214_400u64||(source_sep!=9u32&&source_sep!=44u32&&source_sep!=59u32)||(dest_sep!=9u32&&dest_sep!=44u32) {return -2}
+    let opts=csv.Options {delimiter:source_sep.to_u8(),strict_quotes:true,max_field_bytes:8_388_608u64,max_fields_per_row:512u64,track_lines:false}
+    let cur=csv.Cursor.new(csv.bom_len(input),1u64)
+    let rec=csv.OwnedRecord.new()
+    let bytes:Vec<u8>=Vec.with_capacity_u8(if input.len+512u64<out.len {input.len+512u64}else{out.len})
+    bytes.push_bytes(b"\xef\xbb\xbf")
+    let rows=0u64;let maxcols=0u64
+    while true {
+        let r:Result<Option<csv.Row>,csv.Error>=try {.Ok(cur.next_record(input,opts,mut rec)?)}catch{e=>.Err(e)}
+        match r {
+            .Err(_)=>return -1,
+            .Ok(.None)=>break,
+            .Ok(.Some(_))=>{},
+        }
+        let cols=if rec.len()==0u64 {1u64}else{rec.len()}
+        rows+=1u64
+        if cols>maxcols {maxcols=cols}
+        if rows>50_000u64||maxcols>512u64||rows*maxcols>250_000u64 {return -2}
+        for k in 0u64..cols {
+            if k>0u64 {bytes.push(dest_sep.to_u8())}
+            append_field(mut bytes,rec.field(k),dest_sep.to_u8())
+            if bytes.len()>out.len {return -3}
+        }
+        bytes.push_bytes(b"\r\n")
+        if bytes.len()>out.len {return -3}
+    }
+    let _=std.slice.copy_bytes(mut out[0..bytes.len()],bytes.view_of())
+    bytes.len().to_i32()
+}
+
+priv fn read32(b:[u8],p:u64) -> u64 {
+    b[p].to_u64()|(b[p+1u64].to_u64()<<8u64)|(b[p+2u64].to_u64()<<16u64)|(b[p+3u64].to_u64()<<24u64)
+}
+// For JSON/XLSX, JS normalizes scalar formatting (including formula guard)
+// and passes a bounded frame: row count, then field count and byte-length
+// prefixed UTF-8 fields. No delimiters inside fields can alter row structure.
+@export("rows_to_delimited")
+pub fn rows_to_delimited(input:[u8],dest_sep:u32,mut out:[u8]) -> i32 {
+    if input.len<4u64||input.len>10_485_760u64||out.len<3u64||out.len>26_214_400u64||(dest_sep!=9u32&&dest_sep!=44u32) {return -2}
+    let rows=read32(input,0u64)
+    if rows>50_000u64 {return -2}
+    let bytes:Vec<u8>=Vec.with_capacity_u8(if input.len<out.len {input.len}else{out.len})
+    bytes.push_bytes(b"\xef\xbb\xbf")
+    let p=4u64;let maxcols=0u64
+    for _ in 0u64..rows {
+        if p+4u64>input.len {return -1}
+        let cols=read32(input,p);p+=4u64
+        if cols>maxcols {maxcols=cols}
+        if maxcols>512u64||rows*maxcols>250_000u64 {return -2}
+        for k in 0u64..cols {
+            if p+4u64>input.len {return -1}
+            let n=read32(input,p);p+=4u64
+            if n>input.len-p {return -1}
+            if k>0u64 {bytes.push(dest_sep.to_u8())}
+            append_field(mut bytes,input[p..p+n],dest_sep.to_u8())
+            p+=n
+            if bytes.len()>out.len {return -3}
+        }
+        bytes.push_bytes(b"\r\n")
+        if bytes.len()>out.len {return -3}
+    }
+    if p!=input.len {return -1}
+    let _=std.slice.copy_bytes(mut out[0..bytes.len()],bytes.view_of())
+    bytes.len().to_i32()
+}
