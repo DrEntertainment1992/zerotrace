@@ -1,4 +1,4 @@
-import {verifyXLSX} from './blood-lab/xlsx/core.mjs?v=0211';
+import {verifyXLSX} from './blood-lab/xlsx/core.mjs?v=0212';
 import {unpackZip,packZip} from './zip-core.js?v=0188';
 const MiB=1024**2, MAX_CELLS=250000, MAX_ROWS=50000, MAX_COLS=512, MAX_TEXT=8*MiB;
 const decode=b=>{if(b.length>MAX_TEXT)throw Error('Текстовая таблица больше 8 МБ');try{return new TextDecoder('utf-8',{fatal:true}).decode(b)}catch{throw Error('Поддерживается UTF-8 / UTF-8 BOM')}};
@@ -77,7 +77,7 @@ export async function convertData({input,type,target,name,remaining=100*MiB,zipC
  if(typeof csvCodec==='function'&&type!=='XLSX')csvCodec=await csvCodec();
  let sheets,nativeTable=null,sourceSep=null,nativeReader=false;
  if(type==='XLSX'){
-  if(xlsxReader){try{let codec=typeof xlsxReader==='function'?await xlsxReader():xlsxReader;if(codec){sheets=[codec.read(b)];nativeReader=true}}catch{}}
+  if(xlsxReader){try{let codec=typeof xlsxReader==='function'?await xlsxReader():xlsxReader;if(codec){sheets=codec.readAll?codec.readAll(b):[codec.read(b)];nativeReader=true}}catch{}}
   xlsxReader=null;if(!nativeReader)sheets=await readXlsx(b);if(typeof csvCodec==='function')csvCodec=await csvCodec();
  }
  else if(type==='JSON')sheets=[{rows:parseJSON(decode(b))}];

@@ -2,5 +2,5 @@ Package {
  name: "xlsxlab"
  caps: []
  deps: [Dep { name: "zip", source: .Path { path: "../src/pkg/zip" } }, Dep { name: "xml", source: .Path { path: "../src/pkg/xml" } }]
- ffi: Ffi { symbols: ["rows_to_xlsx", "xlsx_to_rows", "xlsx_external_to_rows"] }
+ ffi: Ffi { symbols: ["rows_to_xlsx", "xlsx_to_rows", "xlsx_external_to_rows", "xlsx_external_multi_to_rows"] }
 }

@@ -326,3 +326,53 @@ pub fn xlsx_external_to_rows(input:[u8],mut out:[u8],sst:u32) -> i32 {
         },
     }
 }
+
+// Multi-sheet reader: one archive and one shared-string table per workbook.
+// Frames are in physical sheet1..sheetN order; JS independently validates
+// workbook relationship order and maps the results to the original names.
+priv fn sheet_path(i:u64) -> str {
+    match i {
+        1u64=>"xl/worksheets/sheet1.xml",2u64=>"xl/worksheets/sheet2.xml",3u64=>"xl/worksheets/sheet3.xml",4u64=>"xl/worksheets/sheet4.xml",
+        5u64=>"xl/worksheets/sheet5.xml",6u64=>"xl/worksheets/sheet6.xml",7u64=>"xl/worksheets/sheet7.xml",8u64=>"xl/worksheets/sheet8.xml",
+        9u64=>"xl/worksheets/sheet9.xml",10u64=>"xl/worksheets/sheet10.xml",11u64=>"xl/worksheets/sheet11.xml",12u64=>"xl/worksheets/sheet12.xml",
+        13u64=>"xl/worksheets/sheet13.xml",14u64=>"xl/worksheets/sheet14.xml",15u64=>"xl/worksheets/sheet15.xml",16u64=>"xl/worksheets/sheet16.xml",
+        17u64=>"xl/worksheets/sheet17.xml",18u64=>"xl/worksheets/sheet18.xml",19u64=>"xl/worksheets/sheet19.xml",20u64=>"xl/worksheets/sheet20.xml",
+        _=>"",
+    }
+}
+priv fn write32(mut out:[u8],p:u64,n:u64) {
+    out[p]=(n&255u64).to_u8();out[p+1u64]=((n>>8u64)&255u64).to_u8();out[p+2u64]=((n>>16u64)&255u64).to_u8();out[p+3u64]=((n>>24u64)&255u64).to_u8()
+}
+priv fn external_multi(input:[u8],mut out:[u8],sst:u32,count:u64) -> i32 fails {zip.Error} {
+    let opts=zip.Options {max_entries:32u64,max_archive_bytes:8_388_608u64,max_entry_bytes:24_000_001u64,max_inflated_bytes:25_165_824u64,max_inflate_bytes:24_000_001u64}
+    let a=zip.Archive.from_bytes_with(input,opts)?
+    let shared:Vec<u8>=[]
+    let offs:Vec<u64>=[]
+    if sst==1u32 {
+        let data=zip.Archive.bytes(a,"xl/sharedStrings.xml",opts)?
+        if !simple_sst(data.view_of(),mut shared,mut offs) {return -1}
+    }
+    write32(mut out,0u64,count);let p=4u64;let total=0u64
+    for i in 1u64..count+1u64 {
+        if p+12u64>out.len {return -3}
+        let sheet=zip.Archive.bytes(a,sheet_path(i),opts)?
+        let v=external_sheet(sheet.view_of(),shared.view_of(),offs.view_of(),out.len-p-4u64)
+        match move v {
+            .None=>{return -1},
+            .Some(frame)=>{
+                if frame.len()<8u64||frame.len()>out.len-p-4u64 {return -3}
+                let rows=read32(frame.view_of(),0u64);let cols=read32(frame.view_of(),4u64)
+                total+=rows*cols;if total>250_000u64 {return -1}
+                write32(mut out,p,frame.len());p+=4u64
+                let _=std.slice.copy_bytes(mut out[p..p+frame.len()],frame.view_of());p+=frame.len()
+            },
+        }
+    }
+    p.to_i32()
+}
+@export("xlsx_external_multi_to_rows")
+pub fn xlsx_external_multi_to_rows(input:[u8],mut out:[u8],sst:u32,count:u32) -> i32 {
+    if input.len<256u64||input.len>8_388_608u64||out.len<12u64||out.len>15_728_640u64||sst>1u32||count<2u32||count>20u32 {return -2}
+    let r:Result<i32,zip.Error>=try {.Ok(external_multi(input,mut out,sst,count.to_u64())?)}catch{e=>.Err(e)}
+    match r {.Err(_)=>-1,.Ok(n)=>n}
+}

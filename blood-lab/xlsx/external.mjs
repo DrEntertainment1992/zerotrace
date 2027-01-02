@@ -1,10 +1,13 @@
-// Independent, deliberately narrow verifier for simple external single-sheet
+// Independent, deliberately narrow verifier for simple external one- or multi-sheet
 // XLSX. Nothing unknown is interpreted as a cell: fail closed to SheetJS.
 import {unpackZip} from '../../zip-core.js?v=0188';
 const main='http://schemas.openxmlformats.org/spreadsheetml/2006/main',rel='http://schemas.openxmlformats.org/officeDocument/2006/relationships',pkg='http://schemas.openxmlformats.org/package/2006/relationships',types='http://schemas.openxmlformats.org/package/2006/content-types';
 const fail=()=>{throw Error('Blood XLSX: неподдерживаемая внешняя книга')},MiB=1048576;
 const decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
 const allowed=new Set(['[Content_Types].xml','_rels/.rels','xl/workbook.xml','xl/_rels/workbook.xml.rels','xl/worksheets/sheet1.xml','xl/sharedStrings.xml','xl/styles.xml','xl/theme/theme1.xml','docProps/core.xml','docProps/app.xml','xl/metadata.xml']);
+const sheetPath=n=>'xl/worksheets/sheet'+n+'.xml';
+const sheetNumber=p=>Number(/^xl\/worksheets\/sheet([1-9]|1[0-9]|20)\.xml$/.exec(p)?.[1]||0);
+const allowedPart=n=>allowed.has(n)||sheetNumber(n)>0;
 function unescape(s){
  if(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/u.test(s)||s.includes('\r')||s.includes(']]>')||s.includes('<')||/_x[0-9a-f]{4}_/iu.test(s))fail();
  const chunks=s.split('&');let out=chunks[0];
@@ -32,42 +35,56 @@ function checkNodes(list,root,ns,paths){
   for(const [k,v] of Object.entries(a)){if(k==='xmlns'&&(path!==root||v!==ns))fail();if(k.startsWith('xmlns:')&&!['xmlns:r','xmlns:xsd','xmlns:xsi'].includes(k))fail();if(k==='xmlns:r'&&v!==rel)fail();if(k==='xmlns:xsd'&&v!=='http://www.w3.org/2001/XMLSchema')fail();if(k==='xmlns:xsi'&&v!=='http://www.w3.org/2001/XMLSchema-instance')fail()}
  }
 }
-function relations(s,root,expected){
+function relations(s,root,expected,multi=false){
  const a=nodes(s);checkNodes(a,'Relationships',pkg,['Relationship']);const seen=new Set(),routes=new Map();
- for(const {a:v} of a.slice(1)){if(Object.keys(v).some(k=>!['Id','Type','Target'].includes(k))||!/^rId[1-9][0-9]*$/.test(v.Id)||seen.has(v.Id)||!v.Type||!v.Target||routes.has(v.Type))fail();seen.add(v.Id);
+ for(const {a:v} of a.slice(1)){if(Object.keys(v).some(k=>!['Id','Type','Target'].includes(k))||!/^rId[1-9][0-9]*$/.test(v.Id)||seen.has(v.Id)||!v.Type||!v.Target)fail();seen.add(v.Id);
   const target=v.Target.startsWith('/')?v.Target.slice(1):root+v.Target;
-  if(expected[v.Type]!==target)fail();routes.set(v.Type,{id:v.Id,target});
+  const worksheet=multi&&v.Type===rel+'/worksheet';const key=worksheet?v.Type+':'+target:v.Type;
+  if(routes.has(key)||(!worksheet&&expected[v.Type]!==target)||worksheet&&!sheetNumber(target))fail();routes.set(key,{id:v.Id,target,type:v.Type});
  }return routes;
 }
 const workbookType='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml',worksheetType='application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml',sstType='application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml';
 export function externalPackage(bytes){
  const content=unpackZip(bytes,{limit:24*MiB,maxEntries:32}),files=new Map();
- for(const f of content){if(!allowed.has(f.name)||files.has(f.name))fail();const s=decoder.decode(f.bytes);if(/<!DOCTYPE|<!ENTITY/i.test(s))fail();files.set(f.name,s)}
+ for(const f of content){if(!allowedPart(f.name)||files.has(f.name))fail();const s=decoder.decode(f.bytes);if(/<!DOCTYPE|<!ENTITY/i.test(s))fail();files.set(f.name,s)}
  const required=['[Content_Types].xml','_rels/.rels','xl/workbook.xml','xl/_rels/workbook.xml.rels','xl/worksheets/sheet1.xml'];if(required.some(n=>!files.has(n)))fail();
  const ct=nodes(files.get(required[0]));checkNodes(ct,'Types',types,['Default','Override']);
- const overrides=new Map();for(const {path,a} of ct.slice(1)){if(path.endsWith('/Override')){if(!a.PartName?.startsWith('/')||!allowed.has(a.PartName.slice(1))||overrides.has(a.PartName)||!files.has(a.PartName.slice(1)))fail();overrides.set(a.PartName,a.ContentType)}}
+ const overrides=new Map();for(const {path,a} of ct.slice(1)){if(path.endsWith('/Override')){if(!a.PartName?.startsWith('/')||!allowedPart(a.PartName.slice(1))||overrides.has(a.PartName)||!files.has(a.PartName.slice(1)))fail();overrides.set(a.PartName,a.ContentType)}}
  if(overrides.get('/xl/workbook.xml')!==workbookType||overrides.get('/xl/worksheets/sheet1.xml')!==worksheetType)fail();
  const expectedTypes={'/xl/workbook.xml':workbookType,'/xl/worksheets/sheet1.xml':worksheetType,'/xl/sharedStrings.xml':sstType,'/xl/styles.xml':'application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml','/xl/theme/theme1.xml':'application/vnd.openxmlformats-officedocument.theme+xml','/xl/metadata.xml':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheetMetadata+xml','/docProps/core.xml':'application/vnd.openxmlformats-package.core-properties+xml','/docProps/app.xml':'application/vnd.openxmlformats-officedocument.extended-properties+xml'};
- for(const [path,type] of overrides)if(expectedTypes[path]!==type)fail();
- for(const path of files.keys())if(Object.hasOwn(expectedTypes,'/'+path)&&overrides.get('/'+path)!==expectedTypes['/'+path])fail();
+ for(const [path,type] of overrides)if((sheetNumber(path.slice(1))?worksheetType:expectedTypes[path])!==type)fail();
+ for(const path of files.keys()){const type=sheetNumber(path)?worksheetType:expectedTypes['/'+path];if(type&&overrides.get('/'+path)!==type)fail();}
  const r=relations(files.get(required[1]),'',{[rel+'/officeDocument']:'xl/workbook.xml',[pkg+'/metadata/core-properties']:'docProps/core.xml',[rel+'/extended-properties']:'docProps/app.xml'});
  if(!r.has(rel+'/officeDocument')||[...r.values()].some(v=>!files.has(v.target)))fail();
  const w=nodes(files.get(required[2]));checkNodes(w,'workbook',main,['fileVersion','workbookPr','workbookProtection','bookViews','bookViews/workbookView','sheets','sheets/sheet','definedNames','calcPr']);
- const sheets=w.filter(n=>n.path==='workbook/sheets/sheet');if(sheets.length!==1||w.filter(n=>n.path==='workbook/sheets').length!==1)fail();
- const a=sheets[0].a;if(!a.name||a.name.length>31||a.sheetId!=='1'||a.state&&a.state!=='visible'||Object.keys(a).some(k=>!['name','sheetId','r:id','state','xmlns:r'].includes(k))||!(a['xmlns:r']===rel||w[0].a['xmlns:r']===rel))fail();
- const routes=relations(files.get(required[3]),'xl/',{[rel+'/worksheet']:'xl/worksheets/sheet1.xml',[rel+'/sharedStrings']:'xl/sharedStrings.xml',[rel+'/styles']:'xl/styles.xml',[rel+'/theme']:'xl/theme/theme1.xml',[rel+'/sheetMetadata']:'xl/metadata.xml'});
- if(routes.get(rel+'/worksheet')?.id!==a['r:id']||[...routes.values()].some(v=>!files.has(v.target)))fail();
+ const sheets=w.filter(n=>n.path==='workbook/sheets/sheet');if(!sheets.length||sheets.length>20||w.filter(n=>n.path==='workbook/sheets').length!==1)fail();
+ const routes=relations(files.get(required[3]),'xl/',{[rel+'/sharedStrings']:'xl/sharedStrings.xml',[rel+'/styles']:'xl/styles.xml',[rel+'/theme']:'xl/theme/theme1.xml',[rel+'/sheetMetadata']:'xl/metadata.xml'},true);
+ if([...routes.values()].some(v=>!files.has(v.target)))fail();
+ const wsRoutes=[...routes.values()].filter(v=>v.type===rel+'/worksheet');
+ if(wsRoutes.length!==sheets.length||[...files.keys()].filter(p=>sheetNumber(p)).length!==sheets.length)fail();
+ const names=new Set(),ids=new Set(),paths=new Set(),descriptors=[];
+ for(const {a} of sheets){
+  if(!a.name||a.name.length>31||/[\\/:*?\[\]]/.test(a.name)||names.has(a.name.toLowerCase())||!/^([1-9][0-9]{0,9})$/.test(a.sheetId)||ids.has(a.sheetId)||a.state&&a.state!=='visible'||Object.keys(a).some(k=>!['name','sheetId','r:id','state','xmlns:r'].includes(k))||!(a['xmlns:r']===rel||w[0].a['xmlns:r']===rel))fail();
+  const route=wsRoutes.find(v=>v.id===a['r:id']);if(!route||paths.has(route.target)||sheetNumber(route.target)>sheets.length)fail();
+  names.add(a.name.toLowerCase());ids.add(a.sheetId);paths.add(route.target);descriptors.push({name:a.name,number:sheetNumber(route.target),path:route.target});
+ }
+ for(let i=1;i<=sheets.length;i++)if(!paths.has(sheetPath(i)))fail();
  const hasSST=files.has('xl/sharedStrings.xml');if(hasSST!==routes.has(rel+'/sharedStrings')||hasSST&&overrides.get('/xl/sharedStrings.xml')!==sstType)fail();
- const worksheet=files.get(required[4]),m=/^([\s\S]*?)<sheetData>([\s\S]*?)<\/sheetData>([\s\S]*)$/.exec(worksheet);if(!m||/<(?:f|extLst)(?:[\s/>])/.test(m[2]))fail();
- const header=nodes(m[1]+'<sheetData/>'+m[3]);checkNodes(header,'worksheet',main,['sheetPr','sheetPr/outlinePr','sheetPr/pageSetUpPr','dimension','sheetViews','sheetViews/sheetView','sheetViews/sheetView/selection','sheetFormatPr','sheetData','pageMargins','ignoredErrors','ignoredErrors/ignoredError']);
- const dims=header.filter(n=>n.path==='worksheet/dimension');if(dims.length!==1||header.filter(n=>n.path==='worksheet/sheetData').length!==1)fail();
- const dim=/^A1(?::([A-Z]{1,3})([1-9][0-9]{0,4}))?$/.exec(dims[0].a.ref||'');if(!dim)fail();
- const col=s=>[...s].reduce((v,c)=>v*26+c.charCodeAt(0)-64,0),n=dim[2]?Number(dim[2]):1,k=dim[1]?col(dim[1]):1;if(n>50000||k>512||n*k>250000)fail();
  let strings=[];
  if(hasSST){const x=withoutDecl(files.get('xl/sharedStrings.xml')),h=/^<sst((?:\s+[A-Za-z_][\w:.-]*="[^"<]*")*)>([\s\S]*)<\/sst>$/.exec(x);if(!h)fail();const a=attrs(h[1]);if(a.xmlns!==main||Object.keys(a).some(k=>!['xmlns','count','uniqueCount'].includes(k)))fail();
   const token=/<si><t(?: xml:space="preserve")?>([^<]*)<\/t><\/si>/gy;let p=0;while(p<h[2].length){token.lastIndex=p;const t=token.exec(h[2]);if(!t||strings.length>=250000)fail();const v=unescape(t[1]);if(v.length>32767)fail();strings.push(v);p=token.lastIndex}if(a.uniqueCount!==undefined&&Number(a.uniqueCount)!==strings.length)fail();
  }
- return {name:a.name,body:m[2],rows:n,cols:k,strings,hasSST,col};
+ let total=0;
+ const parsed=descriptors.map(descriptor=>{
+ const worksheet=files.get(descriptor.path),m=/^([\s\S]*?)<sheetData>([\s\S]*?)<\/sheetData>([\s\S]*)$/.exec(worksheet);if(!m||/<(?:f|extLst)(?:[\s/>])/.test(m[2]))fail();
+ const header=nodes(m[1]+'<sheetData/>'+m[3]);checkNodes(header,'worksheet',main,['sheetPr','sheetPr/outlinePr','sheetPr/pageSetUpPr','dimension','sheetViews','sheetViews/sheetView','sheetViews/sheetView/selection','sheetFormatPr','sheetData','pageMargins','ignoredErrors','ignoredErrors/ignoredError']);
+ const dims=header.filter(n=>n.path==='worksheet/dimension');if(dims.length!==1||header.filter(n=>n.path==='worksheet/sheetData').length!==1)fail();
+ const dim=/^A1(?::([A-Z]{1,3})([1-9][0-9]{0,4}))?$/.exec(dims[0].a.ref||'');if(!dim)fail();
+ const col=s=>[...s].reduce((v,c)=>v*26+c.charCodeAt(0)-64,0),n=dim[2]?Number(dim[2]):1,k=dim[1]?col(dim[1]):1;if(n>50000||k>512||n*k>250000)fail();
+  total+=n*k;if(total>250000)fail();
+  return {name:descriptor.name,number:descriptor.number,body:m[2],rows:n,cols:k,strings,hasSST,col};
+ });
+ return {sheets:parsed,hasSST};
 }
 // Separate anchored lexical walk validates all cells against the native
 // output. Reject formulas, styled/date/error cells, rich texts and merges.
