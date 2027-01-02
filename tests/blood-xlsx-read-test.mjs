@@ -45,18 +45,18 @@ test('reader does not bypass formula guard on output',async()=>{
  const input=c.write([['=WEBSERVICE(1)']]);await assert.rejects(convertData({input,type:'XLSX',target:'CSV',name:'native.xlsx',xlsxReader:c,csvCodec:csv}),/формула/);
  const [r]=await convertData({input,type:'XLSX',target:'JSON',name:'native.xlsx',xlsxReader:c});assert.deepEqual(JSON.parse(decode(r.bytes)),[['=WEBSERVICE(1)']]);
 });
-test('ordinary external/multi-sheet/cached formulas fall back with no loss',async()=>{
+test('ordinary external/multi-sheet/cached formulas use native path with no loss',async()=>{
  const wb=X.utils.book_new();const ws=X.utils.aoa_to_sheet([['0001',3]]);ws.B1={t:'n',v:3,f:'1+2'};
  X.utils.book_append_sheet(wb,ws,'A');X.utils.book_append_sheet(wb,X.utils.aoa_to_sheet([[false,null,'x']]),'B');
  const input=X.write(wb,{type:'array',bookType:'xlsx'}),args={input,type:'XLSX',target:'JSON',name:'external.xlsx'};
  assert.throws(()=>c.read(new Uint8Array(input)));const got=await convertData({...args,xlsxReader:c}),ref=await convertData(args);
- assert.deepEqual(got,ref);assert.equal(got.length,2);assert.match(got[0].metadata.note,/формул: 1/);
+ assert.equal(got.length,2);for(let i=0;i<got.length;i++){assert.deepEqual(got[i].bytes,ref[i].bytes);assert.equal(got[i].metadata.reader,'blood-xlsx')}assert.match(got[0].metadata.note,/формул: 1/);
 });
 test('actual worker reads native XLSX and then uses native TSV writer',async()=>{
  const originalFetch=globalThis.fetch,originalSelf=globalThis.self;let result;
  try{
   globalThis.fetch=async url=>new Response(await fs.readFile(new URL(url)),{status:200});globalThis.self={postMessage(v){result=v}};
-  await import('../data-worker.js?v=0212');
+  await import('../data-worker.js?v=0213');
   const input=c.write(Array.from({length:12000},(_,i)=>['строка '+i,'000123',i]));assert(input.length>=32768);
   await self.onmessage({data:{input:input.buffer,type:'XLSX',target:'TSV',name:'data.xlsx'}});assert.equal(result.results[0].metadata.reader,'blood-xlsx');assert.equal(result.results[0].metadata.writer,'blood-csv');
  }finally{globalThis.fetch=originalFetch;globalThis.self=originalSelf}

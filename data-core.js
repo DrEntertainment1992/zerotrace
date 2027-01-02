@@ -1,4 +1,4 @@
-import {verifyXLSX} from './blood-lab/xlsx/core.mjs?v=0212';
+import {verifyXLSX} from './blood-lab/xlsx/core.mjs?v=0213';
 import {unpackZip,packZip} from './zip-core.js?v=0188';
 const MiB=1024**2, MAX_CELLS=250000, MAX_ROWS=50000, MAX_COLS=512, MAX_TEXT=8*MiB;
 const decode=b=>{if(b.length>MAX_TEXT)throw Error('Текстовая таблица больше 8 МБ');try{return new TextDecoder('utf-8',{fatal:true}).decode(b)}catch{throw Error('Поддерживается UTF-8 / UTF-8 BOM')}};
@@ -44,13 +44,27 @@ export function serializeCSV(rows,sep){
 }
 let xlsx;
 async function excel(){return xlsx??=await import('./vendor/sheetjs/xlsx.mjs')}
+// SheetJS can omit a formula cell entirely if its cached <v> is absent.
+// Check source XML before parsing so an uncached numeric formula cannot become
+// a successful null export. Explicit empty cached text is still valid.
+function assertFormulaCache(xml){
+ const formulas=/<(?:[\w.-]+:)?f(?:[\s/>])/g;let expected=0;for(const _ of xml.matchAll(formulas))if(++expected>MAX_CELLS)throw Error('Слишком много формул');if(!expected)return;
+ const cell=/<(?:[\w.-]+:)?c((?:\s+[\w:.-]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*>([\s\S]*?)<\/(?:[\w.-]+:)?c\s*>/g;
+ const value=/<(?:[\w.-]+:)?v(?:\s+[^<>]*?)?\s*(?:\/>|>([^<]*)<\/(?:[\w.-]+:)?v\s*>)/g;let found=0;
+ for(const [,attrs,body] of xml.matchAll(cell)){
+  let count=0;for(const _ of body.matchAll(formulas))if(++count>1)throw Error('Непроверенная структура формул XLSX');if(!count)continue;found+=count;
+  const values=[...body.matchAll(value)],text=/\s+t\s*=\s*["']str["']/.test(attrs);
+  if(count!==1||values.length!==1||!text&&!(values[0][1]??'').trim())throw Error('Формула без сохранённого результата: пересчитайте книгу в Excel');
+ }
+ if(found!==expected)throw Error('Непроверенная структура формул XLSX');
+}
 async function readXlsx(bytes){
  const content=unpackZip(bytes,{limit:32*MiB});
  if(!content.some(x=>x.name==='[Content_Types].xml')||!content.some(x=>x.name==='xl/workbook.xml'))throw Error('ZIP не является обычной книгой XLSX');
  if(content.some(x=>/vbaProject|externalLinks\//i.test(x.name)))throw Error('Книги с макросами или внешними ссылками не поддерживаются');
  for(const f of content)if(/\.(xml|rels)$/i.test(f.name)&&/<!DOCTYPE|<!ENTITY/i.test(new TextDecoder().decode(f.bytes)))throw Error('XML с DTD запрещён');
  let xmlCells=0;
- for(const f of content)if(/^xl\/worksheets\/[^/]+\.xml$/i.test(f.name)){const xml=new TextDecoder().decode(f.bytes);for(const _ of xml.matchAll(/<(?:[\w.-]+:)?c(?:[\s/>])/g)){if(++xmlCells>MAX_CELLS)throw Error('Слишком много ячеек в книге')}}
+ for(const f of content)if(/^xl\/worksheets\/[^/]+\.xml$/i.test(f.name)){const xml=new TextDecoder().decode(f.bytes);assertFormulaCache(xml);for(const _ of xml.matchAll(/<(?:[\w.-]+:)?c(?:[\s/>])/g)){if(++xmlCells>MAX_CELLS)throw Error('Слишком много ячеек в книге')}}
  const X=await excel(),safe=packZip(content),wb=X.read(safe,{type:'array',cellFormula:true,cellDates:false,cellStyles:false,cellHTML:false,cellText:false});
  if(wb.SheetNames.length>20)throw Error('Максимум 20 листов');
  let total=0;return wb.SheetNames.map(name=>{const ws=wb.Sheets[name];if(!ws['!ref'])return {name,rows:[],formulas:0};

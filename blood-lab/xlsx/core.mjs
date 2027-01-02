@@ -1,7 +1,7 @@
-import {externalPackage,verifyExternal} from './external.mjs?v=0212';
+import {externalPackage,verifyExternal} from './external.mjs?v=0213';
 import {unpackZip,openZip} from '../../zip-core.js?v=0188';
 const MiB=1048576,MAX=10*MiB,fail=s=>{throw Error('Blood XLSX: '+s)};
-export const XLSX_HASH='8f3d648f82a6004faf8127e9bfe0f58bb66dddd73d35b701e0ef4b61671e9762';
+export const XLSX_HASH='a22b0d30848ac57491e16e0bdada1fdf62885c34f5cb38673566d61775d274df';
 const parts=['[Content_Types].xml','_rels/.rels','xl/workbook.xml','xl/_rels/workbook.xml.rels','xl/worksheets/sheet1.xml'];
 export function frameXlsx(rows){
  const n=rows.length,m=rows.reduce((max,r)=>Math.max(max,r.length),0);
@@ -64,18 +64,23 @@ export async function makeBloodXLSX(bytes){
    new Uint8Array(e.memory.buffer,p,input.length).set(input);
    const n=multi?e.xlsx_external_multi_to_rows(p,input.length,q,cap,external.hasSST?1:0,external.sheets.length):external?e.xlsx_external_to_rows(p,input.length,q,cap,external.hasSST?1:0):e.xlsx_to_rows(p,input.length,q,cap);if(n<8||n>cap)fail('непроверенный XLSX');
    const frame=new Uint8Array(e.memory.buffer,q,n).slice();
+   function externalFrame(sheet,bytes){
+    if(bytes.length<12)fail('кадр листа');
+    const d=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength),count=d.getUint32(bytes.length-4,true);
+    const rows=decodeXlsxFrame(bytes.subarray(0,bytes.length-4),true),{formulas,...dimensions}=verifyExternal(sheet,rows);
+    if(formulas!==count)fail('число формул');return {name:sheet.name,rows,formulas,dimensions};
+   }
    if(!multi){
-    const sheet=external?.sheets[0],rows=decodeXlsxFrame(frame,!!external),dimensions=sheet?verifyExternal(sheet,rows):verifyXLSX(input,rows);
-    return [{name:sheet?sheet.name:'Sheet1',rows,formulas:0,dimensions}];
+    if(external)return [externalFrame(external.sheets[0],frame)];
+    const rows=decodeXlsxFrame(frame),dimensions=verifyXLSX(input,rows);return [{name:'Sheet1',rows,formulas:0,dimensions}];
    }
    const d=new DataView(frame.buffer,frame.byteOffset,frame.byteLength),count=d.getUint32(0,true);
    if(count!==external.sheets.length)fail('число листов');let pos=4,total=0;const byNumber=[];
    for(let i=1;i<=count;i++){
     if(pos+4>n)fail('границы листа');const len=d.getUint32(pos,true);pos+=4;
-    if(len<8||len>n-pos)fail('размер листа');const rows=decodeXlsxFrame(frame.subarray(pos,pos+len),true);pos+=len;
-    const sheet=external.sheets.find(p=>p.number===i),dimensions=verifyExternal(sheet,rows);
-    total+=dimensions.rows*dimensions.cols;if(total>250000)fail('лимит всей книги');
-    byNumber[i]={name:sheet.name,rows,formulas:0,dimensions};
+    if(len<12||len>n-pos)fail('размер листа');
+    const sheet=external.sheets.find(p=>p.number===i),result=externalFrame(sheet,frame.subarray(pos,pos+len));pos+=len;
+    total+=result.dimensions.rows*result.dimensions.cols;if(total>250000)fail('лимит всей книги');byNumber[i]=result;
    }
    if(pos!==n)fail('лишние данные книги');return external.sheets.map(sheet=>byNumber[sheet.number]);
   }finally{if(q)e.blood_free(q,cap);e.blood_free(p,input.length)}
@@ -128,5 +133,5 @@ export function verifyXLSX(bytes,rows){
  return {rows:n,cols:m,cells:count};
 }
 export async function loadBloodXLSX(){
- try{const r=await fetch(new URL('./xlsx.wasm?v=0212',import.meta.url),{credentials:'same-origin'});if(!r.ok)return null;return await makeBloodXLSX(await r.arrayBuffer())}catch{return null}
+ try{const r=await fetch(new URL('./xlsx.wasm?v=0213',import.meta.url),{credentials:'same-origin'});if(!r.ok)return null;return await makeBloodXLSX(await r.arrayBuffer())}catch{return null}
 }

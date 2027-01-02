@@ -28,15 +28,15 @@ test('20 sheets and aggregate rectangular cell limits',async()=>{
 test('second worksheet validation and route integrity are all-or-nothing',async()=>{
  const b=multi(tables,true);
  for(const [path,f] of [
- [sheet2,s=>s.replace('r="B1"','r="A1"')],[sheet2,s=>s.replace('<v>','<f>1</f><v>')],[sheet2,s=>s.replace('r="B1"','r="B1" s="1"')],
+ [sheet2,s=>s.replace('r="B1"','r="A1"')],[sheet2,s=>s.replace('<v>','<f t="shared" si="0">1</f><v>')],[sheet2,s=>s.replace('r="B1"','r="B1" s="1"')],
  [wb,s=>s.replace('sheetId="2"','sheetId="1"')],[wb,s=>s.replace('name="Second"','name="Склад"')],[wb,s=>s.replace('r:id="rId2"','r:id="rId1"')],
  [rels,s=>s.replace('worksheets/sheet2.xml','worksheets/sheet1.xml')],[rels,s=>s.replace('worksheets/sheet2.xml','worksheets/sheet4.xml')],
  [wb,s=>s.replace('name="Second"','name="Second" state="hidden"')],
  ['[Content_Types].xml',s=>s.replace('/xl/worksheets/sheet2.xml','/xl/worksheets/sheet4.xml')]
  ])assert.throws(()=>c.readAll(edit(b,path,f)),path+' '+String(f));
- // A styled second sheet remains fully on the previous reader, even if a
+ // An invalid style in the second sheet remains fully on the previous reader, even if a
  // first sheet could have been read natively.
- let styled=edit(b,sheet2,s=>s.replace('r="B1"','r="B1" s="0"'));await compare(styled,'JSON',false);
+ let styled=edit(b,sheet2,s=>s.replace('r="B1"','r="B1" s="999"'));await compare(styled,'JSON',false);
 });
 test('random multi workbooks, all typed values exact against old reader',async()=>{
  let seed=873124;const rand=()=>{seed^=seed<<13;seed^=seed>>>17;seed^=seed<<5;return seed>>>0},vals=['abc','001','😀','часы','a,b','"&<>','a\nb',' ',0,1.5,-1000,true,false,null];
@@ -45,11 +45,11 @@ test('random multi workbooks, all typed values exact against old reader',async()
 test('literal leading zeros remain text; displayed numeric mask is not coerced',async()=>{
  const b=multi([['A',[['00123',123]]],['B',[[true,1]]]],true),[plain]=await compare(b);assert.deepEqual(JSON.parse(decode(plain.bytes)),[['00123',123]]);
  const w=X.utils.book_new(),a=X.utils.aoa_to_sheet([['00123',123]]);a.B1.z='00000';X.utils.book_append_sheet(w,a,'A');X.utils.book_append_sheet(w,X.utils.aoa_to_sheet([[true,1]]),'B');
- const styled=new Uint8Array(X.write(w,{type:'array',bookType:'xlsx',compression:true}));const [fallback]=await compare(styled,'JSON',false);assert.deepEqual(JSON.parse(decode(fallback.bytes)),[['00123',123]]);
+ const styled=new Uint8Array(X.write(w,{type:'array',bookType:'xlsx',compression:true}));const [native]=await compare(styled,'JSON',true);assert.deepEqual(JSON.parse(decode(native.bytes)),[['00123',123]]);
 });
-for(const date1904 of [false,true])test('date system '+(date1904?'1904':'1900')+' stays values-only and fallback',async()=>{
+for(const date1904 of [false,true])test('date system '+(date1904?'1904':'1900')+' stays values-only on native path',async()=>{
  const serial=date1904?43830:45292,w=X.utils.book_new();w.Workbook={WBProps:{date1904}};const a=X.utils.aoa_to_sheet([['literal','date','formula'],['00123',serial,3]]);a.B2.z='yyyy-mm-dd';a.C2.f='1+2';X.utils.book_append_sheet(w,a,'Dates');X.utils.book_append_sheet(w,X.utils.aoa_to_sheet([[false]]),'Other');
- const b=new Uint8Array(X.write(w,{type:'array',bookType:'xlsx',compression:true})),[r]=await compare(b,'JSON',false);assert.deepEqual(JSON.parse(decode(r.bytes)),[['literal','date','formula'],['00123',serial,3]]);assert.match(r.metadata.note,/формул: 1/);
+ const b=new Uint8Array(X.write(w,{type:'array',bookType:'xlsx',compression:true})),[r]=await compare(b,'JSON',true);assert.deepEqual(JSON.parse(decode(r.bytes)),[['literal','date','formula'],['00123',serial,3]]);assert.match(r.metadata.note,/формул: 1/);
 });
 test('actual worker emits one file per native sheet and retains order',async()=>{
  const oldFetch=globalThis.fetch,oldSelf=globalThis.self;let result;

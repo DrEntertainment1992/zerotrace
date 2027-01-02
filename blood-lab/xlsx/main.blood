@@ -250,7 +250,7 @@ priv fn external_sheet(b:[u8],shared:[u8],offs:[u64],cap:u64) -> Option<Vec<u8>>
     let out:Vec<u8>=Vec.with_capacity_u8(if b.len<cap {b.len}else{cap})
     put32(mut out,rows);put32(mut out,cols)
     let decoded=std.bytes.Bytes.new()
-    let last=0u64
+    let last=0u64;let formulas=0u64
     while take(b,mut p,b"<row r=\"") {
         let r=positive(b,mut p,50_000u64)
         if r<=last||r>rows {return .None}
@@ -268,11 +268,28 @@ priv fn external_sheet(b:[u8],shared:[u8],offs:[u64],cap:u64) -> Option<Vec<u8>>
             let (c,rr)=ref_parts(b,mut p)
             if rr!=r||c<=prev||c>cols {return .None}
             while prev+1u64<c {null_cell(mut out);prev+=1u64}
-            let kind=if take(b,mut p,b"\" t=\"inlineStr\"><is>") {1u8}else if take(b,mut p,b"\" t=\"str\">")||take(b,mut p,b"\" t=\"str\" xml:space=\"preserve\">") {4u8}else if take(b,mut p,b"\" t=\"b\">") {3u8}else if take(b,mut p,b"\" t=\"s\">") {5u8}else if take(b,mut p,b"\" t=\"n\">")||take(b,mut p,b"\">") {2u8}else{return .None}
+            if !take(b,mut p,b"\"") {return .None}
+            if take(b,mut p,b" s=\"") {
+                let stop=std.bytes.find_byte(b,p,b.len,34u8)
+                if stop==b.len||index_value(b[p..stop])>65_535u64 {return .None}
+                p=stop+1u64
+            }
+            let kind=if take(b,mut p,b" t=\"inlineStr\"") {1u8}else if take(b,mut p,b" t=\"str\"") {4u8}else if take(b,mut p,b" t=\"b\"") {3u8}else if take(b,mut p,b" t=\"s\"") {5u8}else {let _=take(b,mut p,b" t=\"n\"");2u8}
+            let _=take(b,mut p,b" xml:space=\"preserve\"")
+            if !take(b,mut p,b">") {return .None}
+            let cached=take(b,mut p,b"<f>")
+            if cached {
+                if kind==1u8||kind==5u8 {return .None}
+                let stop=std.bytes.find_byte(b,p,b.len,60u8)
+                if stop==b.len||stop==p||stop-p>32_768u64 {return .None}
+                p=stop;if !take(b,mut p,b"</f>") {return .None}
+                formulas+=1u64
+            }
+            if kind==1u8&&!take(b,mut p,b"<is>") {return .None}
             let start=if kind==1u8 {take(b,mut p,b"<t>")||take(b,mut p,b"<t xml:space=\"preserve\">")} else {take(b,mut p,b"<v>")||take(b,mut p,b"<v xml:space=\"preserve\">")}
             if !start {return .None}
             let end=std.bytes.find_byte(b,p,b.len,60u8)
-            if end==b.len {return .None}
+            if end==b.len||cached&&end==p {return .None}
             let v=b[p..end];p=end
             if kind==1u8||kind==4u8 {
                 decoded.clear();xml.decode_into(v,mut decoded)
@@ -294,7 +311,8 @@ priv fn external_sheet(b:[u8],shared:[u8],offs:[u64],cap:u64) -> Option<Vec<u8>>
         last=r
     }
     while last<rows {put32(mut out,cols);for _ in 0u64..cols {null_cell(mut out)};last+=1u64}
-    if out.len()>cap||!take(b,mut p,b"</sheetData>") {return .None}
+    if out.len()+4u64>cap||!take(b,mut p,b"</sheetData>") {return .None}
+    put32(mut out,formulas)
     .Some(move out)
 }
 priv fn external_archive(input:[u8],sst:u32,cap:u64) -> Option<Vec<u8>> fails {zip.Error} {

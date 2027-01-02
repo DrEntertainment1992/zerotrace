@@ -31,7 +31,7 @@ test('standard spans, inlineStr and exponent notation',()=>{
 test('native external rejects malformed values, formulas, styles, rich strings, merges, forged paths and unknown XML',()=>{
  const b=book([['a','b',3,true],['a','b',4,false]],true);
  for(const [path,fn] of [
- [sheet,s=>s.replace('<v>3','<f>1+2</f><v>3')],[sheet,s=>s.replace('r="C1"','r="C1" s="1"')],[sheet,s=>s.replace('<v>3</v>','<v>NaN</v>')],
+ [sheet,s=>s.replace('<v>3','<f t="array" ref="C1:C1">1+2</f><v>3')],[sheet,s=>s.replace('r="C1"','r="C1" s="1"')],[sheet,s=>s.replace('<v>3</v>','<v>NaN</v>')],
  [sheet,s=>s.replace('r="B1"','r="A1"')],[sheet,s=>s.replace('<v>0</v>','<v>100000</v>')],[sheet,s=>s.replace('<v>1</v>','<v>-1</v>')],
  [sheet,s=>s.replace('</sheetData>','</sheetData><mergeCells><mergeCell ref="A1:B1"/></mergeCells>')],
  [sheet,s=>s.replace('A1:D2','A1:ZZ99999')],[sheet,s=>s.replace('r="2"','r="1"')],
@@ -45,9 +45,9 @@ test('native external rejects malformed values, formulas, styles, rich strings, 
  [wb,s=>s.replace('<workbookPr','<!DOCTYPE x><workbookPr')]
  ])assert.throws(()=>c.read(edit(b,path,fn)),path+' '+String(fn));
 });
-test('styled and multiple sheets stay on former converter',async()=>{
+test('styled and multiple sheets retain values and formula count',async()=>{
  const w=X.utils.book_new(),ws=X.utils.aoa_to_sheet([['date',1],['formula',42]]);ws.B1.z='yyyy-mm-dd';ws.B2.f='40+2';X.utils.book_append_sheet(w,ws,'A');X.utils.book_append_sheet(w,X.utils.aoa_to_sheet([[false]]),'B');
- const input=new Uint8Array(X.write(w,{type:'array',bookType:'xlsx',compression:true}));const args={input,type:'XLSX',target:'JSON',name:'external.xlsx'};assert.deepEqual(await convertData({...args,xlsxReader:c}),await convertData(args));
+ const input=new Uint8Array(X.write(w,{type:'array',bookType:'xlsx',compression:true}));const args={input,type:'XLSX',target:'JSON',name:'external.xlsx'};const got=await convertData({...args,xlsxReader:c}),ref=await convertData(args);assert.equal(got.length,2);for(let i=0;i<got.length;i++){assert.deepEqual(got[i].bytes,ref[i].bytes);assert.equal(got[i].metadata.reader,'blood-xlsx')};assert.match(got[0].metadata.note,/формул: 1/);
 });
 test('native external actual worker reading shared strings and writing JSON',async()=>{
  const originalFetch=globalThis.fetch,originalSelf=globalThis.self;let result;

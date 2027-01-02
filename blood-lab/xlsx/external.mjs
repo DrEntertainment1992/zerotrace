@@ -43,6 +43,15 @@ function relations(s,root,expected,multi=false){
   if(routes.has(key)||(!worksheet&&expected[v.Type]!==target)||worksheet&&!sheetNumber(target))fail();routes.set(key,{id:v.Id,target,type:v.Type});
  }return routes;
 }
+// Only the cell XF index is used; formatting is intentionally not exported.
+// Date serials and masked numbers remain numeric, as in the old values-only
+// path. Bounds are checked from the actual stylesheet; malformed styles fall back.
+function styleCount(xml){
+ const list=nodes(xml);if(list[0].path!=='styleSheet'||list[0].a.xmlns!==main)fail();
+ for(const {path,a} of list)for(const [k,v] of Object.entries(a)){if(k==='xmlns'&&(path!=='styleSheet'||v!==main))fail();if(k.startsWith('xmlns:')&&!((k==='xmlns:r'&&v===rel)||(k==='xmlns:vt'&&path==='styleSheet'&&v==='http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes')))fail()}
+ const xfs=list.filter(x=>x.path==='styleSheet/cellXfs');if(xfs.length!==1||!/^([1-9][0-9]{0,5})$/.test(xfs[0].a.count||''))fail();
+ const n=Number(xfs[0].a.count);if(n>65536||list.filter(x=>x.path==='styleSheet/cellXfs/xf').length!==n)fail();return n;
+}
 const workbookType='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml',worksheetType='application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml',sstType='application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml';
 export function externalPackage(bytes){
  const content=unpackZip(bytes,{limit:24*MiB,maxEntries:32}),files=new Map();
@@ -74,27 +83,31 @@ export function externalPackage(bytes){
  if(hasSST){const x=withoutDecl(files.get('xl/sharedStrings.xml')),h=/^<sst((?:\s+[A-Za-z_][\w:.-]*="[^"<]*")*)>([\s\S]*)<\/sst>$/.exec(x);if(!h)fail();const a=attrs(h[1]);if(a.xmlns!==main||Object.keys(a).some(k=>!['xmlns','count','uniqueCount'].includes(k)))fail();
   const token=/<si><t(?: xml:space="preserve")?>([^<]*)<\/t><\/si>/gy;let p=0;while(p<h[2].length){token.lastIndex=p;const t=token.exec(h[2]);if(!t||strings.length>=250000)fail();const v=unescape(t[1]);if(v.length>32767)fail();strings.push(v);p=token.lastIndex}if(a.uniqueCount!==undefined&&Number(a.uniqueCount)!==strings.length)fail();
  }
- let total=0;
+ let total=0,styleLimit=null;
  const parsed=descriptors.map(descriptor=>{
- const worksheet=files.get(descriptor.path),m=/^([\s\S]*?)<sheetData>([\s\S]*?)<\/sheetData>([\s\S]*)$/.exec(worksheet);if(!m||/<(?:f|extLst)(?:[\s/>])/.test(m[2]))fail();
+ const worksheet=files.get(descriptor.path),m=/^([\s\S]*?)<sheetData>([\s\S]*?)<\/sheetData>([\s\S]*)$/.exec(worksheet);if(!m||/<extLst(?:[\s/>])/.test(m[2]))fail();
+ if(/<c [^>]*\ss=/.test(m[2])&&styleLimit===null){if(!files.has('xl/styles.xml')||!routes.has(rel+'/styles'))fail();styleLimit=styleCount(files.get('xl/styles.xml'))}
  const header=nodes(m[1]+'<sheetData/>'+m[3]);checkNodes(header,'worksheet',main,['sheetPr','sheetPr/outlinePr','sheetPr/pageSetUpPr','dimension','sheetViews','sheetViews/sheetView','sheetViews/sheetView/selection','sheetFormatPr','sheetData','pageMargins','ignoredErrors','ignoredErrors/ignoredError']);
  const dims=header.filter(n=>n.path==='worksheet/dimension');if(dims.length!==1||header.filter(n=>n.path==='worksheet/sheetData').length!==1)fail();
  const dim=/^A1(?::([A-Z]{1,3})([1-9][0-9]{0,4}))?$/.exec(dims[0].a.ref||'');if(!dim)fail();
  const col=s=>[...s].reduce((v,c)=>v*26+c.charCodeAt(0)-64,0),n=dim[2]?Number(dim[2]):1,k=dim[1]?col(dim[1]):1;if(n>50000||k>512||n*k>250000)fail();
   total+=n*k;if(total>250000)fail();
-  return {name:descriptor.name,number:descriptor.number,body:m[2],rows:n,cols:k,strings,hasSST,col};
+  return {name:descriptor.name,number:descriptor.number,body:m[2],rows:n,cols:k,strings,hasSST,col,styleLimit:styleLimit??0};
  });
  return {sheets:parsed,hasSST};
 }
 // Separate anchored lexical walk validates all cells against the native
-// output. Reject formulas, styled/date/error cells, rich texts and merges.
+// output. Allow plain cached formulas and validated cell XF indices only;
+// error cells, array/shared formulas, rich texts and merges still fall back.
 export function verifyExternal(p,rows){
  if(rows.length!==p.rows||rows.some(r=>r.length!==p.cols))fail();
- const body=p.body,rt=/<row r="([1-9][0-9]{0,4})"(?: spans="([1-9][0-9]{0,2}):([1-9][0-9]{0,2})")?(?: xml:space="preserve")?>/gy,ct=/<c r="([A-Z]{1,3})([1-9][0-9]{0,4})"(?: t="(inlineStr|str|n|b|s)")?(?: xml:space="preserve")?>/gy,vt=/<v(?: xml:space="preserve")?>([^<]*)<\/v><\/c>/gy,it=/<is><t(?: xml:space="preserve")?>([^<]*)<\/t><\/is><\/c>/gy;
- let i=0,last=0,cells=0;
+ const body=p.body,rt=/<row r="([1-9][0-9]{0,4})"(?: spans="([1-9][0-9]{0,2}):([1-9][0-9]{0,2})")?(?: xml:space="preserve")?>/gy,ct=/<c r="([A-Z]{1,3})([1-9][0-9]{0,4})"(?: s="(0|[1-9][0-9]{0,4})")?(?: t="(inlineStr|str|n|b|s)")?(?: xml:space="preserve")?>/gy,vt=/<v(?: xml:space="preserve")?>([^<]*)<\/v><\/c>/gy,it=/<is><t(?: xml:space="preserve")?>([^<]*)<\/t><\/is><\/c>/gy,ft=/<f>([^<]+)<\/f>/gy;
+ let i=0,last=0,cells=0,formulas=0;
  const blank=(r,from,to)=>{for(let x=from;x<to;x++)if(rows[r][x]!==null)fail()};
  while(i<body.length){rt.lastIndex=i;const r=rt.exec(body);if(!r)fail();const y=Number(r[1]);if(y<=last||y>p.rows||r[2]&&(Number(r[2])>Number(r[3])||Number(r[3])>512))fail();for(let z=last;z<y-1;z++)blank(z,0,p.cols);let prev=0;i=rt.lastIndex;
-  while(body.startsWith('<c ',i)){ct.lastIndex=i;const c=ct.exec(body);if(!c||Number(c[2])!==y)fail();const x=p.col(c[1]),kind=c[3]||'n';if(x<=prev||x>p.cols)fail();blank(y-1,prev,x-1);const t=kind==='inlineStr'?it:vt;t.lastIndex=ct.lastIndex;const v=t.exec(body);if(!v)fail();let expected;
+  while(body.startsWith('<c ',i)){ct.lastIndex=i;const c=ct.exec(body);if(!c||Number(c[2])!==y)fail();const x=p.col(c[1]),kind=c[4]||'n';if(x<=prev||x>p.cols||c[3]!==undefined&&Number(c[3])>=p.styleLimit)fail();blank(y-1,prev,x-1);
+   let pos=ct.lastIndex,cached=false;if(body.startsWith('<f',pos)){if(kind==='inlineStr'||kind==='s')fail();ft.lastIndex=pos;const f=ft.exec(body);if(!f||f[1].length>32768||!unescape(f[1]).trim())fail();pos=ft.lastIndex;cached=true;formulas++}
+   const t=kind==='inlineStr'?it:vt;t.lastIndex=pos;const v=t.exec(body);if(!v||cached&&!v[1].length)fail();let expected;
    if(kind==='inlineStr'||kind==='str'){expected=unescape(v[1]);if(expected.length>32767)fail()}
    else if(kind==='b'){if(v[1]!=='0'&&v[1]!=='1')fail();expected=v[1]==='1'}
    else if(kind==='s'){if(!/^(0|[1-9][0-9]{0,5})$/.test(v[1])||Number(v[1])>=p.strings.length)fail();expected=p.strings[Number(v[1])]}
@@ -104,5 +117,5 @@ export function verifyExternal(p,rows){
   blank(y-1,prev,p.cols);if(!body.startsWith('</row>',i))fail();i+=6;last=y;
  }
  for(let z=last;z<p.rows;z++)blank(z,0,p.cols);
- return {rows:p.rows,cols:p.cols,cells};
+ return {rows:p.rows,cols:p.cols,cells,formulas};
 }
