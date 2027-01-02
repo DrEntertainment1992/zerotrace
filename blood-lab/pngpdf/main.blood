@@ -26,24 +26,24 @@ priv fn fixed10(mut out:Vec<u8>,n:u64) {
 }
 // RGB/Gray use the original zlib IDAT stream, PDF PNG predictor 15.
  // Straight-alpha sources get separate lossless color and SMask streams.
-priv fn split_alpha(img:view image.Image,w:u32,h:u32,ch:u32) -> (Vec<u8>,Vec<u8>) {
+priv fn split_alpha(img:view image.Image,w:u32,h:u32,ch:u32,has_alpha:bool) -> (Vec<u8>,Vec<u8>) {
     let c=ch.to_u64();let wu=w.to_u64();let hu=h.to_u64()
     let stride=wu*c+1u64;let astride=wu+1u64
     let rgb:Vec<u8>=Vec.filled(stride*hu,0u8)
-    let alpha:Vec<u8>=Vec.filled(astride*hu,0u8)
+    let alpha:Vec<u8>=Vec.filled(if has_alpha {astride*hu}else{0u64},0u8)
     {
         let src=img.pixels.view_of();let dst=rgb.view_of_mut();let a=alpha.view_of_mut()
         for y in 0u64..hu {
-            dst[y*stride]=1u8;a[y*astride]=1u8
+            dst[y*stride]=1u8;if has_alpha {a[y*astride]=1u8}
             let last=[0u8;3];let la=0u8
             for x in 0u64..wu {
                 let p=(y*wu+x)*4u64
                 for k in 0u64..c {let v=src[p+k];dst[y*stride+1u64+x*c+k]=v.wrapping_sub(last[k]);last[k]=v}
-                let av=src[p+3u64];a[y*astride+1u64+x]=av.wrapping_sub(la);la=av
+                if has_alpha {let av=src[p+3u64];a[y*astride+1u64+x]=av.wrapping_sub(la);la=av}
             }
         }
     }
-    (image.png.compress_rows(move rgb),image.png.compress_rows(move alpha))
+    (image.png.compress_rows(move rgb),if has_alpha {image.png.compress_rows(move alpha)}else{Vec.with_capacity_u8(0u64)})
 }
 priv fn image_header(mut out:Vec<u8>,w:u32,h:u32) {
     out.push_bytes(b"<< /Type /XObject /Subtype /Image /Width ")
@@ -61,7 +61,10 @@ priv fn checked(bytes:[u8],idat:[u8],icc:[u8],w:u32,h:u32,channels:u32,pw:u32,ph
     if img.w!=w||img.h!=h {fail image.Error.Malformed}
     let has_alpha=channels==2u32||channels==4u32
     let ch=if channels<=2u32 {1u32}else{3u32}
-    let (color,mask)=if has_alpha {split_alpha(img,w,h,ch)}else{{let data:Vec<u8>=Vec.with_capacity_u8(idat.len);data.push_bytes(idat);(data,Vec.with_capacity_u8(0u64))}}
+    let (color,mask)=if has_alpha {split_alpha(img,w,h,ch,true)}else{{let data:Vec<u8>=Vec.with_capacity_u8(idat.len);data.push_bytes(idat);(data,Vec.with_capacity_u8(0u64))}}
+    write_pdf(color,mask,icc,w,h,ch,has_alpha,pw,ph)
+}
+priv fn write_pdf(color:Vec<u8>,mask:Vec<u8>,icc:[u8],w:u32,h:u32,ch:u32,has_alpha:bool,pw:u32,ph:u32) -> Vec<u8> {
     let out:Vec<u8>=Vec.with_capacity_u8(color.len()+mask.len()+icc.len+4096u64)
     let offsets=[0u64;8]
     out.push_bytes(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
@@ -100,6 +103,30 @@ priv fn checked(bytes:[u8],idat:[u8],icc:[u8],w:u32,h:u32,channels:u32,pw:u32,ph
 pub fn png_to_pdf(bytes:[u8],idat:[u8],icc:[u8],w:u32,h:u32,ch:u32,pw:u32,ph:u32,mut out:[u8]) -> i32 {
     if bytes.len<33u64||bytes.len>8_388_608u64||idat.len>bytes.len||icc.len>8_388_608u64||w==0u32||h==0u32||w.to_u64()*h.to_u64()>4_000_000u64||ch<1u32||ch>4u32||pw<100u32||ph<100u32||pw>14_400_000u32||ph>14_400_000u32 {return -2}
     let r:Result<Vec<u8>,image.Error> = try {.Ok(checked(bytes,idat,icc,w,h,ch,pw,ph)?)}catch{e=>.Err(e)}
+    match move r {
+        .Ok(pdf)=> {
+            if pdf.len()>out.len {return -3}
+            let n=pdf.len().to_i32()
+            let _=std.slice.copy_bytes(mut out[0..pdf.len()],pdf.view_of())
+            n
+        },
+        .Err(_)=>-1,
+    }
+}
+
+priv fn raster_checked(bytes:[u8],icc:[u8],w:u32,h:u32,channels:u32,kind:u32,pw:u32,ph:u32) -> Vec<u8> fails { image.Error } {
+    let caps=image.Caps {max_pixels:4_000_000}
+    let img=if kind==1u32 {image.bmp_decode_dib(bytes[14u64..bytes.len],caps)?}else{image.tiff_decode(bytes,caps)?}
+    if img.w!=w||img.h!=h {fail image.Error.Malformed}
+    let alpha=channels==2u32||channels==4u32
+    let ch=if channels<=2u32 {1u32}else{3u32}
+    let (color,mask)=split_alpha(img,w,h,ch,alpha)
+    write_pdf(color,mask,icc,w,h,ch,alpha,pw,ph)
+}
+@export("raster_to_pdf")
+pub fn raster_to_pdf(bytes:[u8],icc:[u8],w:u32,h:u32,ch:u32,kind:u32,pw:u32,ph:u32,mut out:[u8]) -> i32 {
+    if bytes.len<54u64||bytes.len>25_165_824u64||icc.len>8_388_608u64||w==0u32||h==0u32||w.to_u64()*h.to_u64()>4_000_000u64||ch<1u32||ch>4u32||kind<1u32||kind>2u32||pw<100u32||ph<100u32||pw>14_400_000u32||ph>14_400_000u32 {return -2}
+    let r:Result<Vec<u8>,image.Error> = try {.Ok(raster_checked(bytes,icc,w,h,ch,kind,pw,ph)?)}catch{e=>.Err(e)}
     match move r {
         .Ok(pdf)=> {
             if pdf.len()>out.len {return -3}
