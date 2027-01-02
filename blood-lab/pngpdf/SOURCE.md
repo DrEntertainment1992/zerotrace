@@ -1,0 +1,7 @@
+# Blood PNG8 → PDF lossless (V0.20.1)
+Upstream anomalyco/blood v0.0.30, commit c28f09053cb2fdabfd3bd6ee6aa8222ad3614309. MIT; see ../LICENSE and notices. No upstream algorithms modified. Native Blood validates compatible PNG8 through its decoder and writes PDF 1.4 with FlateDecode and predictor 15; for RGB/Gray it embeds original concatenated IDAT verbatim, for RGBA/GrayAlpha it splits straight color samples and alpha into lossless compressed Sub-filter rows, with DeviceGray SMask. Exact compatible ICCBased profile or explicit sRGB assignment, verified physical dimensions at 0.001 point; absent DPI uses previous 96 DPI PDF default, explicitly disclosed. JS independently validates PDF structure, xref, metadata, original and output pixel/color/alpha samples using bounded PNG decompression. Poppler pdfimages independently extracted color and mask and Pillow compared all source samples. 90/100% are lossless paths, 75%, resize, ambiguous metadata, interlacing/palette/color-key transparency, 16-bit/HDR remain original routes. No source modification. Input ≤8 MiB / 4 MP subject to memory budget.
+Build workspace: put pngpdf beside src/pkg/image, remove only test-only verify dependency. Workspace { members: ["pngpdf", "src/pkg/image"] }. From pngpdf:
+```
+blood build pngpdflab --target wasm32-unknown-unknown --emit cdylib --release --opt 3 --offline -o pngpdf.wasm
+```
+Blood 0.0.30 / LLVM19.1.7; see ../SOURCE.md. Binary 420929 bytes, SHA-256 937cc160899c8e7ed367076db4683691feeeb028167709b35dca7701a36615f5. No imports.
