@@ -45,7 +45,7 @@ test('existing tagged and wide-gamut compatible PNG profiles, exact source densi
 });
 test('16-bit HDR, incompatible gamma, EXIF, resize, quality and memory guards',async()=>{
  assert(eligiblePNGPDF({size:100},'PNG','PDF',opts,policy));assert(canTryBlood({size:100},'PNG','PDF',opts,policy));assert(canTryBlood({size:100},'PNG','PDF',{quality:1},policy));assert(!canTryBlood({size:100},'PNG','PDF',{quality:.75},policy));
- assert.throws(()=>checkPNGPDF(png(32,32,2,{depth:16}),policy,opts));assert.throws(()=>checkPNGPDF(png(32,32,2),policy,{...opts,resize:100}),/режим/);
+ assert.equal(checkPNGPDF(png(32,32,2,{depth:16}),policy,opts).depth,16);assert.throws(()=>checkPNGPDF(png(32,32,2),policy,{...opts,resize:100}),/режим/);
  assert.throws(()=>checkPNGPDF(awaitable(),{...policy,budget:1},opts),/памяти/);function awaitable(){return png(32,32,2)}
  const b=await get('./fixtures/nonstandard-gamma.png');assert.throws(()=>checkPNGPDF(b,policy,opts));
  await assert.rejects(pilotPNGPDF(png(32,32,6),policy,{...opts,remaining:1},init));
