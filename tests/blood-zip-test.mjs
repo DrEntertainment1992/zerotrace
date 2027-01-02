@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import {readFileSync} from 'node:fs';
 import {deflateRawSync,inflateRawSync,constants} from 'node:zlib';
 import {makeBloodZIP} from '../blood-lab/zip/core.mjs';
-import {packZip,openZip,unpackZip} from '../zip-core.js';
+import {packZip,openZip,unpackZip,crc32} from '../zip-core.js?v=0217';
 import {zipSync} from '../vendor/fflate/fflate.mjs';
 import {browseZip,previewOf} from '../archive-core.js';
 import {convertData,packData} from '../data-core.js';
@@ -56,4 +56,12 @@ test('actual converter pack/extract and lazy archive preview',async()=>{
  assert.deepEqual(r.bytes,text);
  const a=browseZip(z.bytes,codec);assert.deepEqual(a.extract(a.entries[0].index),text);
  assert.equal(previewOf(enc('<script>x</script>'),'example.html').kind,'text');
+});
+
+test('optimized CRC32 matches independent bitwise reference at every tail and offset',()=>{
+ const ref=bytes=>{let c=0xffffffff;for(const x of bytes){c^=x;for(let i=0;i<8;i++)c=(c>>>1)^((c&1)?0xedb88320:0)}return(c^0xffffffff)>>>0};
+ assert.equal(crc32(enc('123456789')),0xcbf43926);
+ const source=rng(65560);
+ for(let offset=0;offset<8;offset++)for(let n=0;n<40;n++){const a=source.subarray(offset,offset+n);assert.equal(crc32(a),ref(a))}
+ for(let n=65536;n<65544;n++){const a=source.subarray(3,3+n);assert.equal(crc32(a),ref(a))}
 });

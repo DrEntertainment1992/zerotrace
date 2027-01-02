@@ -1,8 +1,20 @@
 import {Inflate,zipSync,Zip,ZipPassThrough,deflateSync} from './vendor/fflate/fflate.mjs';
 const MiB=1024**2, decoder=new TextDecoder('utf-8',{fatal:true});
 export const ZIP_LIMIT=60*MiB, ZIP_ENTRIES=300;
-const crcTable=Uint32Array.from({length:256},(_,i)=>{let c=i;for(let j=0;j<8;j++)c=c&1?0xedb88320^(c>>>1):c>>>1;return c>>>0});
-export function crc32(bytes){let c=0xffffffff;for(let i=0;i<bytes.length;i++)c=crcTable[(c^bytes[i])&255]^(c>>>8);return (c^0xffffffff)>>>0}
+// Slicing-by-8 keeps CRC verification independent of the native codec.
+const crcTables=Array.from({length:8},()=>new Uint32Array(256));
+for(let i=0;i<256;i++){let c=i;for(let j=0;j<8;j++)c=c&1?0xedb88320^(c>>>1):c>>>1;crcTables[0][i]=c}
+for(let n=1;n<8;n++)for(let i=0;i<256;i++){const c=crcTables[n-1][i];crcTables[n][i]=crcTables[0][c&255]^(c>>>8)}
+const [t0,t1,t2,t3,t4,t5,t6,t7]=crcTables;
+export function crc32(bytes){
+ let c=0xffffffff,i=0;const len=bytes.length;
+ for(;i+8<=len;i+=8){
+  const a=c^(bytes[i]|bytes[i+1]<<8|bytes[i+2]<<16|bytes[i+3]<<24);
+  c=t7[a&255]^t6[(a>>>8)&255]^t5[(a>>>16)&255]^t4[a>>>24]^t3[bytes[i+4]]^t2[bytes[i+5]]^t1[bytes[i+6]]^t0[bytes[i+7]];
+ }
+ for(;i<len;i++)c=t0[(c^bytes[i])&255]^(c>>>8);
+ return (c^0xffffffff)>>>0;
+}
 function fail(s){throw Error('ZIP: '+s)}
 function nameOf(bytes,flags){
  let name;

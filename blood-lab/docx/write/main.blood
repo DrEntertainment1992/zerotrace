@@ -9,21 +9,6 @@ priv fn decimal(mut out:Vec<u8>,n:u64) {
 priv fn read32(b:[u8],p:u64) -> u64 {
     b[p].to_u64()|(b[p+1u64].to_u64()<<8u64)|(b[p+2u64].to_u64()<<16u64)|(b[p+3u64].to_u64()<<24u64)
 }
-priv fn word_text(mut out:Vec<u8>,s:[u8]) -> bool {
-    out.push_bytes(b"<w:t xml:space=\"preserve\">")
-    let start=0u64
-    for i in 0u64..s.len {
-        let c=s[i]
-        if c<32u8&&c!=9u8&&c!=10u8 {return false}
-        if c==38u8||c==60u8||c==62u8||c==34u8||c==39u8 {
-            if i>start {out.push_bytes(s[start..i])}
-            match c {38u8=>out.push_bytes(b"&amp;"),60u8=>out.push_bytes(b"&lt;"),62u8=>out.push_bytes(b"&gt;"),34u8=>out.push_bytes(b"&quot;"),_=>out.push_bytes(b"&apos;")}
-            start=i+1u64
-        }
-    }
-    if start<s.len {out.push_bytes(s[start..s.len])}
-    out.push_bytes(b"</w:t>");true
-}
 priv fn word_para(mut out:Vec<u8>,s:[u8],level:u64) -> bool {
     if level>6u64 {return false}
     out.push_bytes(b"<w:p>")
@@ -35,15 +20,26 @@ priv fn word_para(mut out:Vec<u8>,s:[u8],level:u64) -> bool {
         let size=44u64-4u64*level
         out.push_bytes(b"<w:rPr><w:b/><w:sz w:val=\"");decimal(mut out,if size<28u64 {28u64}else{size});out.push_bytes(b"\"/></w:rPr>")
     }
+    // One scan handles separators, control-character validation and XML
+    // escaping, copying contiguous unchanged UTF-8 spans directly.
+    out.push_bytes(b"<w:t xml:space=\"preserve\">")
     let start=0u64
     for i in 0u64..s.len {
-        if s[i]==9u8||s[i]==10u8 {
-            if !word_text(mut out,s[start..i]) {return false}
-            if s[i]==9u8 {out.push_bytes(b"<w:tab/>")}else{out.push_bytes(b"<w:br/>")}
+        let c=s[i]
+        if c<32u8&&c!=9u8&&c!=10u8 {return false}
+        if c==9u8||c==10u8||c==38u8||c==60u8||c==62u8||c==34u8||c==39u8 {
+            if i>start {out.push_bytes(s[start..i])}
+            match c {
+                9u8=>out.push_bytes(b"</w:t><w:tab/><w:t xml:space=\"preserve\">"),
+                10u8=>out.push_bytes(b"</w:t><w:br/><w:t xml:space=\"preserve\">"),
+                38u8=>out.push_bytes(b"&amp;"),60u8=>out.push_bytes(b"&lt;"),62u8=>out.push_bytes(b"&gt;"),
+                34u8=>out.push_bytes(b"&quot;"),_=>out.push_bytes(b"&apos;")
+            }
             start=i+1u64
         }
     }
-    if !word_text(mut out,s[start..s.len]) {return false}
+    if start<s.len {out.push_bytes(s[start..s.len])}
+    out.push_bytes(b"</w:t>")
     out.push_bytes(b"</w:r></w:p>");out.len()<=24_000_000u64
 }
 priv fn word_head(mut out:Vec<u8>) {

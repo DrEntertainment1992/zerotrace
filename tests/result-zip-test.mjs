@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import {packResultZIP,archiveNames} from '../result-zip.mjs';
-import {openZip} from '../zip-core.js';
+import {openZip} from '../zip-core.js?v=0217';
 import {unzipSync} from '../vendor/fflate/fflate.mjs';
 const get=path=>fs.readFile(new URL(path,import.meta.url));
 test('ZIP contains ready converted images byte-for-byte, not re-encoded copies',async()=>{

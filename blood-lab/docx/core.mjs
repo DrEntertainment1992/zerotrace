@@ -1,4 +1,4 @@
-import {openZip} from '../../zip-core.js?v=0216';
+import {openZip} from '../../zip-core.js?v=0217';
 const MiB=1048576,MAX=8*MiB,fail=()=>{throw Error('Blood DOCX: неподдерживаемая структура документа')};
 export const DOCX_HASH='09bab689b7af6f1c76bb62fa94e00b1e12248190cb7c31fe952a6ba8e4d022f6';
 const WORD=new Set(['http://schemas.openxmlformats.org/wordprocessingml/2006/main','http://purl.oclc.org/ooxml/wordprocessingml/main']);
@@ -115,4 +115,4 @@ export async function makeBloodDOCX(bytes){
   return [{name:base+'.txt',bytes,mime:'text/plain;charset=utf-8',metadata:{kind:'document',engine:'blood-docx',note:'Blood: текст DOCX прочитан и проверен. Текст и базовая структура: абзацы, заголовки, таблицы. Изображения, точное оформление, ссылки и макросы не переносятся.'+(ignored?' Пропущены нетекстовые или дополнительные элементы: '+ignored+'.':'')}}];
  },get heapBytes(){return e.memory.buffer.byteLength}};
 }
-export async function loadBloodDOCX(){try{const r=await fetch(new URL('./docx.wasm?v=0216',import.meta.url),{credentials:'same-origin'});if(!r.ok)return null;return await makeBloodDOCX(await r.arrayBuffer())}catch{return null}}
+export async function loadBloodDOCX(){try{const r=await fetch(new URL('./docx.wasm?v=0217',import.meta.url),{credentials:'same-origin'});if(!r.ok)return null;return await makeBloodDOCX(await r.arrayBuffer())}catch{return null}}
