@@ -1,5 +1,7 @@
 // Lossless WebP is the existing 100% setting, not a replacement for lossy
 // quality 75/90. Preserve all decoded samples including hidden RGB under alpha.
+import {checkPNG8Input} from '../png8/core.mjs?v=0185';
+import {verifyRasterRGBA} from '../rasterjpeg/core.mjs?v=0190';
 import {checkTIFF8Input} from '../tiff8/core.mjs?v=0195';
 import {checkPilotJPEG} from '../../blood-jpeg-pilot.mjs';
 import {checkStillInput,checkWebP} from '../still/core.mjs?v=0186';
@@ -9,9 +11,10 @@ import {decodeRows} from '../../png-depth.mjs';
 import {orientXY} from '../jpeg/png-convert.mjs';
 import {MAX_RESULTS,planSize} from '../../formats.js';
 const MiB=1048576,MAX=4_000_000;
+const maxBytes=type=>['BMP','TIFF'].includes(type)?24*MiB:8*MiB;
 const refuse=s=>{throw Error('Blood WebP lossless: '+s)};
 const same=(a,b)=>a===b||!!a&&!!b&&a.length===b.length&&a.every((v,i)=>v===b[i]);
-export const WEBPENCODE_HASH='d5e061d25f0d89b4eaa40cea2be76903ee4ccd26b2f3f88e3c9e6d8bae3be7c6';
+export const WEBPENCODE_HASH='36d4486cccb2ae620be327b52210f8727de84bdba198b7c9786c91e38d8f6b3d';
 export async function makeBloodWebPEncode(bytes){
  const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),v=>v.toString(16).padStart(2,'0')).join('');
  if(hash!==WEBPENCODE_HASH)refuse('неверная контрольная сумма');
@@ -19,10 +22,10 @@ export async function makeBloodWebPEncode(bytes){
  const {exports:e}=await WebAssembly.instantiate(mod);e.__wasm_call_ctors?.();return e;
 }
 export function eligibleWebPEncode(file,type,target,options={},policy={}){
- return options.disableBlood!==true&&['PNG','JPEG','GIF'].includes(type)&&target==='WebP'&&Number(options.quality)===1&&file.size>0&&file.size<=8*MiB&&!options.resize&&!options.pdfIcc&&!options.dpiOverride&&policy.maxPixels>=MAX;
+ return options.disableBlood!==true&&['PNG','JPEG','GIF','BMP','TIFF'].includes(type)&&target==='WebP'&&Number(options.quality)===1&&file.size>0&&file.size<=maxBytes(type)&&!options.resize&&!options.pdfIcc&&!options.dpiOverride&&policy.maxPixels>=MAX;
 }
 export function checkWebPEncode(input,type,policy,options={}){
- if(input.length>8*MiB||Number(options.quality)!==1||options.resize||options.pdfIcc||options.dpiOverride)refuse('режим или размер файла');
+ if(input.length>maxBytes(type)||Number(options.quality)!==1||options.resize||options.pdfIcc||options.dpiOverride)refuse('режим или размер файла');
  let m;
  if(type==='PNG'){
   const p=checkTIFF8Input(input,policy,options);
@@ -33,7 +36,11 @@ export function checkWebPEncode(input,type,policy,options={}){
   if(j.icc&&j.components===1)refuse('неподходящий серый ICC');verifyICC(j.icc);
   m={width:j.width,height:j.height,icc:j.icc,dpi:null,kind:2,orientation:j.orientation,ch:3,type};
  }else if(type==='GIF')m={...checkStillInput(input,type,policy,options),kind:3,orientation:1};
- else refuse('формат');
+ else if(type==='BMP'||type==='TIFF'){
+  const r=checkPNG8Input(input,type,policy,options);
+  if(r.dpi)refuse('WebP не сохраняет физический DPI');
+  m={...r,kind:type==='BMP'?4:5,orientation:1};
+ }else refuse('формат');
  planSize({width:m.width,height:m.height},{},policy);
  const retained=Number.isFinite(options.remaining)?Math.max(0,MAX_RESULTS-options.remaining):0;
  if(m.width*m.height>MAX||36*m.width*m.height+input.length+3*(m.icc?.length||0)+32*MiB+retained>policy.budget)refuse('лимит памяти');
@@ -55,6 +62,7 @@ export function attachWebPICC(raw,m){
 }
 export function verifySourceRGBA(m,rgba){
  if(rgba.length!==4*m.width*m.height)refuse('размер декодированного растра');
+ if(m.type==='BMP'||m.type==='TIFF'){verifyRasterRGBA(m,rgba);return}
  if(m.type==='GIF'){verifyStillRGBA(m,rgba);return}
  if(m.type==='JPEG'){for(let i=3;i<rgba.length;i+=4)if(rgba[i]!==255)refuse('неожиданная альфа JPEG');return}
  const rows=decodeRows(m.p),ch=m.ch,gray=ch<=2,alpha=ch===2||ch===4;

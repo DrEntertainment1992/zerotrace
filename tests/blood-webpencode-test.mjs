@@ -58,3 +58,44 @@ test('DPI, 16-bit, animation, quality and resource gates remain strict',async()=
  const b=png(32,32,2);await assert.rejects(pilotWebPEncode(b,'PNG',policy,{...opts,remaining:1},init),/памяти|лимит/);
  const m=checkWebPEncode(b,'PNG',policy,opts),r=nativeWebPEncode(e,b,m);r.rgba[0]^=1;assert.throws(()=>verifyWebP(e,r.bytes,m,r.rgba),/пиксель/);
 });
+
+import {bmpFixture,tiffFixture} from './raster8-fixtures.mjs';
+import {verifySourceRGBA} from '../blood-lab/webpencode/core.mjs';
+for(const bits of [1,4,8,24])for(const top of [true,false])test('BMP '+bits+' bpp '+(top?'top':'bottom')+' exact VP8L without DPI',async()=>{
+ const b=bmpFixture(127,93,{bits,top,dpi:false}),copy=b.slice(),m=checkWebPEncode(b,'BMP',policy,opts),r=nativeWebPEncode(e,b,m);
+ assert.equal(verifyWebP(e,r.bytes,m,r.rgba),127*93*4);assert.deepEqual(checkWebP(r.bytes).icc,null);
+ assert.deepEqual(b,copy);
+ const p=await pilotWebPEncode(b,'BMP',policy,opts,init);assert.equal(p.metadata.engine,'blood-webp-lossless');assert.deepEqual(p.bytes,r.bytes);
+});
+for(const ch of [1,2,3,4])for(const le of [true,false])test('TIFF8 '+ch+' channels '+(le?'LE predictor2 Deflate':'BE raw')+' exact VP8L and ICC',async()=>{
+ const b=tiffFixture(127,93,{ch,le,predictor:le?2:1,comp:le?8:1,dpi:false}),copy=b.slice(),m=checkWebPEncode(b,'TIFF',policy,opts),r=nativeWebPEncode(e,b,m);
+ assert.equal(verifyWebP(e,r.bytes,m,r.rgba),127*93*4);assert.deepEqual(checkWebP(r.bytes).icc,m.icc);assert.deepEqual(copy,b);
+ const p=await pilotWebPEncode(b,'TIFF',policy,opts,init);assert.equal(p.metadata.engine,'blood-webp-lossless');assert.deepEqual(p.bytes,r.bytes);
+});
+test('BMP and TIFF guardrails: DPI, alpha association, orientation, multi-page, limits, and unchanged lossy modes',()=>{
+ for(const type of ['BMP','TIFF']){
+  assert(eligibleWebPEncode({size:12*1048576},type,'WebP',opts,policy));assert(canTryBlood({size:12*1048576},type,'WebP',opts,policy));
+  assert(!canTryBlood({size:24*1048576+1},type,'WebP',opts,policy));assert(!canTryBlood({size:100},type,'WebP',{quality:.9},policy));
+  assert(!eligibleWebPEncode({size:100},type,'WebP',{...opts,resize:100},policy));
+ }
+ assert.throws(()=>checkWebPEncode(bmpFixture(32,32),'BMP',policy,opts),/DPI/);
+ assert.throws(()=>checkWebPEncode(tiffFixture(32,32),'TIFF',policy,opts),/DPI/);
+ assert.throws(()=>checkWebPEncode(tiffFixture(32,32,{unit:1}),'TIFF',policy,opts),/соотношение/);
+ assert.throws(()=>checkWebPEncode(tiffFixture(32,32,{ch:4,alpha:1,dpi:false}),'TIFF',policy,opts),/альфа/);
+ assert.throws(()=>checkWebPEncode(tiffFixture(32,32,{dpi:false,orientation:6}),'TIFF',policy,opts));
+ assert.throws(()=>checkWebPEncode(tiffFixture(32,32,{dpi:false,page:true}),'TIFF',policy,opts));
+ assert.throws(()=>checkWebPEncode(bmpFixture(32,32,{dpi:false}),'BMP',{...policy,budget:1},opts),/памяти/);
+ assert.throws(()=>checkWebPEncode(bmpFixture(32,32,{bits:32,dpi:false}),'BMP',policy,opts));
+});
+test('independent source verification rejects corrupted BMP and straight-alpha TIFF samples',()=>{
+ for(const [b,type] of [[bmpFixture(32,32,{dpi:false}), 'BMP'],[tiffFixture(32,32,{ch:4,dpi:false}),'TIFF']]){
+  const m=checkWebPEncode(b,type,policy,opts),r=nativeWebPEncode(e,b,m);
+  r.rgba[0]^=1;assert.throws(()=>verifySourceRGBA(m,r.rgba),/пиксель|сэмпл/);
+ }
+});
+test('independent ImageMagick decode of native BMP and TIFF VP8L opaque outputs',async()=>{
+ const rgba=(b,format)=>ImageMagick.read(b,new MagickReadSettings({format}),im=>im.getPixels(p=>p.toByteArray(0,0,im.width,im.height,'RGBA')));
+ for(const [b,type] of [[bmpFixture(127,93,{dpi:false}), 'BMP'],[tiffFixture(127,93,{ch:3,dpi:false}),'TIFF']]){
+  const r=await pilotWebPEncode(b,type,policy,opts,init);assert.deepEqual(rgba(b,type),rgba(r.bytes,'WEBP'));
+ }
+});
