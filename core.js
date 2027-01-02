@@ -1,3 +1,4 @@
+import {tryBloodFile,canTryBlood} from './blood-jpeg-client.mjs?v=0177';
 import {checkConverterSize} from './converter-limits.mjs?v=017';
 import {localPDFTask} from './pdf-local-range.mjs?v=017';
 import {inspectFile,imageInfo,planSize,limits,MAX_RESULTS,MiB} from './formats.js?v=007';
@@ -147,8 +148,15 @@ export async function convertFile(file,type,target,options={},onResult=()=>{},on
  if(type==='SVG'){
   const png=await svgRaster(file,o,policy,signal),r=await waitWorker(await png.arrayBuffer(),'PNG',target,{...o,resize:0},policy,signal);r.metadata.note='Векторный SVG растеризован; исходный растровый ICC отсутствует.';onResult(resultFile(r,`${base}.${EXT[target]}`));return
  }
- onProgress('Читаем исходное изображение в локальном worker');
+ if(canTryBlood(file,type,target,o,policy)){
+  onProgress('Проверяем совместимость JPEG с Blood');
+  const pilot=await tryBloodFile(file,type,target,o,policy,signal,onProgress);
+  abortCheck(signal);
+  if(pilot){onResult(resultFile(pilot,`${base}.${EXT[target]}`));return}
+  onProgress('JPEG: используем обычный локальный кодек');
+ }else onProgress('Читаем исходное изображение в локальном worker');
  const r=await waitWorker(file,type,target,o,policy,signal,onProgress);
+ if(type==='JPEG'&&target==='PNG'){r.metadata.engine='imagemagick';r.metadata.note=r.metadata.note||'ImageMagick: обычная конвертация; быстрый путь Blood не использован.';}
  abortCheck(signal);onResult(resultFile(r,`${base}.${EXT[target]}`));
 }
 export {inspectFile,limits};
