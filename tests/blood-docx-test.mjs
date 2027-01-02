@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import {makeBloodDOCX,verifyDocxText,verifyTxtHtml} from '../blood-lab/docx/core.mjs';
 import {makeDocx,parseDocx,plainDoc,htmlDoc,convertDocument} from '../doc-core.js';
-import {packZip,unpackZip} from '../zip-core.js?v=0223';
+import {packZip,unpackZip} from '../zip-core.js?v=0224';
 const c=await makeBloodDOCX(await fs.readFile(new URL('../blood-lab/docx/docx.wasm',import.meta.url)));
 const enc=s=>new TextEncoder().encode(s),dec=b=>new TextDecoder().decode(b);
 const path='word/document.xml',p=(text,level=0)=>({kind:'p',text,level}),tbl=rows=>({kind:'table',rows});
@@ -46,7 +46,7 @@ test('native worker reads DOCX text and falls back for unsupported, preserves do
  }finally{globalThis.fetch=oldFetch;globalThis.self=oldSelf}
 });
 test('native original XML CRC and every secondary ZIP entry are still checked',async()=>{
- const {openZip}=await import('../zip-core.js?v=0223'),b=makeDocx([p('test')]),parts=unpackZip(b),a=openZip(b);
+ const {openZip}=await import('../zip-core.js?v=0224'),b=makeDocx([p('test')]),parts=unpackZip(b),a=openZip(b);
  const e=a.entries.find(e=>e.name===path),xml=a.extract(e.index);assert.equal(a.verify(e.index,xml),true);
  const wrong=xml.slice();wrong[wrong.length-1]^=1;assert.throws(()=>a.verify(e.index,wrong),/CRC32/);assert.throws(()=>a.verify(e.index,xml.subarray(1)),/размер/);
  // Corrupt local and central CRC for one normal entry, keeping header

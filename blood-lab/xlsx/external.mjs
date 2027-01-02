@@ -1,6 +1,6 @@
 // Independent, deliberately narrow verifier for simple external one- or multi-sheet
 // XLSX. Nothing unknown is interpreted as a cell: fail closed to SheetJS.
-import {unpackZip} from '../../zip-core.js?v=0223';
+import {unpackZip} from '../../zip-core.js?v=0224';
 const main='http://schemas.openxmlformats.org/spreadsheetml/2006/main',rel='http://schemas.openxmlformats.org/officeDocument/2006/relationships',pkg='http://schemas.openxmlformats.org/package/2006/relationships',types='http://schemas.openxmlformats.org/package/2006/content-types';
 const fail=()=>{throw Error('Blood XLSX: неподдерживаемая внешняя книга')},MiB=1048576;
 const decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});

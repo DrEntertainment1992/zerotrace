@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import {readFileSync} from 'node:fs';
 import {deflateRawSync,inflateRawSync,constants} from 'node:zlib';
 import {makeBloodZIP} from '../blood-lab/zip/core.mjs';
-import {packZip,openZip,unpackZip,crc32} from '../zip-core.js?v=0223';
+import {packZip,openZip,unpackZip,crc32} from '../zip-core.js?v=0224';
 import {zipSync} from '../vendor/fflate/fflate.mjs';
 import {browseZip,previewOf} from '../archive-core.js';
 import {convertData,packData} from '../data-core.js';

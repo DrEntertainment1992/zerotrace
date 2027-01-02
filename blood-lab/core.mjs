@@ -1,4 +1,4 @@
-import {crc32 as zipCRC} from '../zip-core.js?v=0223';
+import {crc32 as zipCRC} from '../zip-core.js?v=0224';
 export const MAX_BYTES=16*1024*1024;
 export const WASM_HASH='d3ad61a9c52466ee0ff0b62a70072d33da01a36e524c0e4d89c2229004ebbfac';
 const table=Uint32Array.from({length:256},(_,i)=>{

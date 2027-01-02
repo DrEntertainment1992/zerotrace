@@ -69,3 +69,65 @@ test('actual data worker returns native candidate and rejects unsupported source
   const bad=makePDF([lines(['Caf\xe9'])]);await self.onmessage({data:{pdfTextPilot:true,input:bad.buffer}});assert.match(result.error,/Blood PDF text/);
  }finally{globalThis.fetch=oldFetch;globalThis.self=oldSelf}
 });
+
+// A narrow canonical ReportLab-shaped envelope, not a general PDF producer.
+// All stream lengths and xref offsets are recomputed by this fixture.
+function simplePDF(pages,{flate=false,width=612,height=792,mutatePage='',mutateCatalog='',mutateTrailer=''}={}){
+ const b=s=>Buffer.from(s,'latin1'),n=pages.length,objects=[null,b('<<\n/F1 2 0 R\n>>'),b('<<\n/BaseFont /Helvetica /Encoding /WinAnsiEncoding /Name /F1 /Subtype /Type1 /Type /Font\n>>')];
+ for(let i=0;i<n;i++)objects.push(b('<<\n/Contents '+(n+6+i)+' 0 R /MediaBox [ 0 0 '+width+' '+height+' ] /Parent '+(n+5)+' 0 R /Resources <<\n/Font 1 0 R /ProcSet [ /PDF /Text /ImageB /ImageC /ImageI ]\n>> /Rotate 0 /Trans <<\n\n>> '+mutatePage+'\n /Type /Page\n>>'));
+ objects.push(b('<<\n/PageMode /UseNone /Pages '+(n+5)+' 0 R /Type /Catalog '+mutateCatalog+'\n>>'));
+ objects.push(b('<< /Author (anonymous) /CreationDate (D:20270103) /Creator (anonymous) /Keywords () /ModDate (D:20270103) /Producer (ReportLab PDF Library - \\(opensource\\)) /Subject (unspecified) /Title (untitled) /Trapped /False >>'));
+ objects.push(b('<< /Count '+n+' /Kids [ '+Array.from({length:n},(_,i)=>(i+3)+' 0 R').join(' ')+' ] /Type /Pages >>'));
+ for(const text of pages){const raw=b(text),stream=flate?deflateSync(raw):raw;objects.push(Buffer.concat([b('<<\n'+(flate?'/Filter [ /FlateDecode ] ':'')+'/Length '+stream.length+'\n>>\nstream\n'),stream,b('endstream')]))}
+ let chunks=[b('%PDF-1.3\n%\x93\x8c\x8b\x9e ReportLab Generated PDF document (opensource)\n')],offset=chunks[0].length,positions=[0];
+ for(let i=1;i<objects.length;i++){positions.push(offset);const a=Buffer.concat([b(i+' 0 obj\n'),objects[i],b('\nendobj\n')]);chunks.push(a);offset+=a.length}
+ chunks.push(b('xref\n0 '+objects.length+'\n0000000000 65535 f \n'+positions.slice(1).map(x=>String(x).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<<\n/ID\n[<0123456789abcdef0123456789abcdef><0123456789abcdef0123456789abcdef>]\n% ReportLab generated PDF document -- digest (opensource)\n/Info '+(n+4)+' 0 R\n/Root '+(n+3)+' 0 R\n/Size '+objects.length+'\n'+mutateTrailer+'>>\nstartxref\n'+offset+'\n%%EOF\n'));
+ return new Uint8Array(Buffer.concat(chunks));
+}
+const simplePrefix='1 0 0 1 0 0 cm  BT /F1 12 Tf 14.4 TL ET\n';
+const simpleLines=(lines,{x=40,y=740,size=10,leading=14}={})=>simplePrefix+'BT 1 0 0 1 '+x+' '+y+' Tm /F1 '+size+' Tf '+Number((size*1.2).toFixed(4))+' TL '+leading+' TL '+lines.map(s=>'('+s+') Tj T* ').join('')+'ET\n \n';
+test('strict native PDF uncompressed/Flate and blank pages agree exactly with full PDF.js',async()=>{
+ const {verifyStrictPDF}=await import('../blood-lab/pdftext/strict.mjs');
+ for(const flate of [false,true]){
+  const input=simplePDF([simpleLines(['A line of text','Second line 123 - sample.']),simplePrefix+' \n',simpleLines(['Last page'])],{flate});
+  const native=c.read(input);assert.deepEqual(await verifyStrictPDF(input,native),await reference(input));
+ }
+});
+test('strict syntax rejects wrong candidate, hidden objects, xref and extra fields',async()=>{
+ const {verifyStrictPDF}=await import('../blood-lab/pdftext/strict.mjs');
+ const valid=simplePDF([simpleLines(['Safe text']),simpleLines(['Other page'])]),native=c.read(valid);
+ await assert.rejects(verifyStrictPDF(valid,['Safe text','altered']));await assert.rejects(verifyStrictPDF(valid,native.slice().reverse()));
+ for(const opts of [{mutatePage:'/Annots []'},{mutateCatalog:'/OpenAction [3 0 R /Fit]'},{mutateTrailer:'/Prev 1'}]){
+  await assert.rejects(verifyStrictPDF(simplePDF([simpleLines(['Safe text'])],opts),['Safe text']))
+ }
+ const bad=valid.slice();const x=new TextDecoder('latin1').decode(bad),off=x.lastIndexOf('0000000061');assert(off>0);bad[off+9]=50;await assert.rejects(verifyStrictPDF(bad,native));
+ const trailing=Uint8Array.from([...valid,65]);await assert.rejects(verifyStrictPDF(trailing,native));
+});
+test('strict geometry refuses clipping, unusual leading, multiple text blocks, Unicode and abnormal spacing',async()=>{
+ const {verifyStrictPDF}=await import('../blood-lab/pdftext/strict.mjs');
+ const bad=[simpleLines(['Outside'],{x:600}),simpleLines(['Outside'],{y:800}),simpleLines(['Tight'],{leading:5}),simpleLines(['A  B']),simpleLines([' Café']),simpleLines(['A\\(B\\)']),simpleLines(['A'])+simpleLines(['B']),simpleLines(['A']).replace(' Tj ',' TJ '),simpleLines(['A']).replace('0 0 cm','0 1 cm')];
+ for(const content of bad)await assert.rejects(verifyStrictPDF(simplePDF([content]),['A']));
+});
+test('strict randomized valid geometry and ASCII lines: every accepted result matches PDF.js',async()=>{
+ const {verifyStrictPDF}=await import('../blood-lab/pdftext/strict.mjs');
+ let seed=381321;const rand=()=>{seed^=seed<<13;seed^=seed>>>17;seed^=seed<<5;return seed>>>0};let matched=0;
+ for(let i=0;i<80;i++){
+  const size=[8,10,12,15][rand()%4],leading=size*1.5;
+  const pages=Array.from({length:1+rand()%3},()=>simpleLines(Array.from({length:1+rand()%20},(_,j)=>'Page line '+j+' '+rand()+' test'),{size,leading,x:30+rand()%20,y:720}));
+  const input=simplePDF(pages,{flate:i%2===0}),native=c.read(input);await verifyStrictPDF(input,native);assert.deepEqual(native,await reference(input));matched++;
+ }assert.equal(matched,80);
+});
+test('strict pilot uses independently verified pages without reference and preserves legacy comparison on failure',async()=>{
+ const b=simplePDF([simpleLines(Array.from({length:100},(_,i)=>'Row '+i+' test '.repeat(3)+'OK'),{leading:14})]); // pad outside input only for scheduling mock
+ const file=new Blob([b,new Uint8Array(20000)]);
+ const a=startPDFTextPilot(file,async()=>({pages:['verified'],strict:true}));assert.deepEqual(await a.fast(),['verified']);
+ const d=startPDFTextPilot(file,async()=>({pages:['candidate'],strict:false}));assert.equal(await d.fast(),null);assert.deepEqual(await d.choose(['reference']),{pages:['reference'],native:false});
+ const e=startPDFTextPilot(file,async()=>({pages:['candidate'],strict:false}));assert.equal(await e.fast(),null);assert.deepEqual(await e.choose(['candidate']),{pages:['candidate'],native:true});
+});
+test('actual worker reports strict only after document and text validation',async()=>{
+ const oldFetch=globalThis.fetch,oldSelf=globalThis.self;let result;
+ try{globalThis.fetch=async url=>new Response(await fs.readFile(new URL(url)),{status:200});globalThis.self={postMessage(v){result=v}};await import('../pdf-text-worker.mjs?v=nativepdf0224');
+  const input=simplePDF([simpleLines(['Worker test'])],{flate:true});await self.onmessage({data:{pdfTextPilot:true,pdfTextFast:true,input:input.buffer}});assert.deepEqual(result.results,{pages:['Worker test'],strict:true});
+  const fallback=simplePDF([simpleLines(['A'])+simpleLines(['B'])]);await self.onmessage({data:{pdfTextPilot:true,pdfTextFast:true,input:fallback.buffer}});assert.equal(result.results.strict,false);
+ }finally{globalThis.fetch=oldFetch;globalThis.self=oldSelf}
+});

@@ -30,5 +30,5 @@ export async function makeBloodPDFText(bytes){
  },get heapBytes(){return e.memory.buffer.byteLength}};
 }
 export async function loadBloodPDFText(){
- try{const r=await fetch(new URL('./pdftext.wasm?v=0223',import.meta.url),{credentials:'same-origin'});if(!r.ok)return null;return await makeBloodPDFText(await r.arrayBuffer())}catch{return null}
+ try{const r=await fetch(new URL('./pdftext.wasm?v=0224',import.meta.url),{credentials:'same-origin'});if(!r.ok)return null;return await makeBloodPDFText(await r.arrayBuffer())}catch{return null}
 }
