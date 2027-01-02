@@ -1,6 +1,6 @@
-import {convertData,packData} from './data-core.js?v=0210';
-import {loadBloodCSV} from './blood-lab/csv/core.mjs?v=0210';
-import {loadBloodXLSX} from './blood-lab/xlsx/core.mjs?v=0210';
+import {convertData,packData} from './data-core.js?v=0211';
+import {loadBloodCSV} from './blood-lab/csv/core.mjs?v=0211';
+import {loadBloodXLSX} from './blood-lab/xlsx/core.mjs?v=0211';
 import {loadBloodZIP} from './blood-lab/zip/core.mjs?v=0188';
 self.onmessage=async({data})=>{try{
  let count=0;const codec=(data.pack||data.type==='ZIP')?await loadBloodZIP():null;

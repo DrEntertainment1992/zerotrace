@@ -203,3 +203,126 @@ pub fn xlsx_to_rows(input:[u8],mut out:[u8]) -> i32 {
         },
     }
 }
+
+// External single-sheet fast path. Package semantics and the entire XML
+// structure (including shared strings) are independently checked in JS.
+priv fn seek(b:[u8],mut p:u64,s:[u8]) -> bool {
+    while p<b.len {
+        p=std.bytes.find_byte(b,p,b.len,60u8)
+        if p==b.len {return false}
+        if take(b,mut p,s) {return true}
+        p+=1u64
+    }
+    false
+}
+priv fn index_value(b:[u8]) -> u64 {
+    if b.len==0u64||b.len>6u64 {return 1_000_000u64}
+    let n=0u64
+    for v in b {if v<48u8||v>57u8 {return 1_000_000u64};n=n*10u64+(v-48u8).to_u64()}
+    n
+}
+priv fn simple_sst(b:[u8],mut store:Vec<u8>,mut offsets:Vec<u64>) -> bool {
+    let p=0u64
+    if !seek(b,mut p,b"<sst ") {return false}
+    p=std.bytes.find_byte(b,p,b.len,62u8)
+    if p==b.len {return false};p+=1u64
+    let decoded=std.bytes.Bytes.new()
+    offsets.push(0u64)
+    while take(b,mut p,b"<si>") {
+        if offsets.len()>250_000u64 {return false}
+        if !take(b,mut p,b"<t>")&&!take(b,mut p,b"<t xml:space=\"preserve\">") {return false}
+        let end=std.bytes.find_byte(b,p,b.len,60u8)
+        if end==b.len {return false}
+        decoded.clear()
+        xml.decode_into(b[p..end],mut decoded)
+        store.push_bytes(decoded.view_of());offsets.push(store.len())
+        p=end
+        if store.len()>15_728_640u64||!take(b,mut p,b"</t></si>") {return false}
+    }
+    take(b,mut p,b"</sst>")&&p==b.len
+}
+priv fn external_sheet(b:[u8],shared:[u8],offs:[u64],cap:u64) -> Option<Vec<u8>> {
+    let p=0u64
+    if !seek(b,mut p,b"<dimension ref=\"A1") {return .None}
+    let rows=1u64;let cols=1u64
+    if take(b,mut p,b":") {let (c,r)=ref_parts(b,mut p);cols=c;rows=r}
+    if rows==0u64||cols==0u64||rows>50_000u64||cols>512u64||rows*cols>250_000u64||!take(b,mut p,b"\"/>")||!seek(b,mut p,b"<sheetData>") {return .None}
+    let out:Vec<u8>=Vec.with_capacity_u8(if b.len<cap {b.len}else{cap})
+    put32(mut out,rows);put32(mut out,cols)
+    let decoded=std.bytes.Bytes.new()
+    let last=0u64
+    while take(b,mut p,b"<row r=\"") {
+        let r=positive(b,mut p,50_000u64)
+        if r<=last||r>rows {return .None}
+        if take(b,mut p,b"\" spans=\"") {
+            let from=positive(b,mut p,512u64)
+            if from==0u64||!take(b,mut p,b":") {return .None}
+            let to=positive(b,mut p,512u64)
+            if to<from {return .None}
+        }
+        if !take(b,mut p,b"\">")&&!take(b,mut p,b"\" xml:space=\"preserve\">") {return .None}
+        while last+1u64<r {put32(mut out,cols);for _ in 0u64..cols {null_cell(mut out)};last+=1u64}
+        put32(mut out,cols)
+        let prev=0u64
+        while take(b,mut p,b"<c r=\"") {
+            let (c,rr)=ref_parts(b,mut p)
+            if rr!=r||c<=prev||c>cols {return .None}
+            while prev+1u64<c {null_cell(mut out);prev+=1u64}
+            let kind=if take(b,mut p,b"\" t=\"inlineStr\"><is>") {1u8}else if take(b,mut p,b"\" t=\"str\">")||take(b,mut p,b"\" t=\"str\" xml:space=\"preserve\">") {4u8}else if take(b,mut p,b"\" t=\"b\">") {3u8}else if take(b,mut p,b"\" t=\"s\">") {5u8}else if take(b,mut p,b"\" t=\"n\">")||take(b,mut p,b"\">") {2u8}else{return .None}
+            let start=if kind==1u8 {take(b,mut p,b"<t>")||take(b,mut p,b"<t xml:space=\"preserve\">")} else {take(b,mut p,b"<v>")||take(b,mut p,b"<v xml:space=\"preserve\">")}
+            if !start {return .None}
+            let end=std.bytes.find_byte(b,p,b.len,60u8)
+            if end==b.len {return .None}
+            let v=b[p..end];p=end
+            if kind==1u8||kind==4u8 {
+                decoded.clear();xml.decode_into(v,mut decoded)
+                put_cell(mut out,1u8,decoded.view_of())
+            }else if kind==5u8 {
+                let idx=index_value(v)
+                if idx>=250_000u64||idx+1u64>=offs.len {return .None}
+                put_cell(mut out,1u8,shared[offs[idx]..offs[idx+1u64]])
+            }else{
+                if v.len==0u64||v.len>32u64 {return .None}
+                put_cell(mut out,kind,v)
+            }
+            if kind==1u8 {if !take(b,mut p,b"</t></is></c>") {return .None}}
+            else if !take(b,mut p,b"</v></c>") {return .None}
+            prev=c;if out.len()>cap {return .None}
+        }
+        while prev<cols {null_cell(mut out);prev+=1u64}
+        if out.len()>cap||!take(b,mut p,b"</row>") {return .None}
+        last=r
+    }
+    while last<rows {put32(mut out,cols);for _ in 0u64..cols {null_cell(mut out)};last+=1u64}
+    if out.len()>cap||!take(b,mut p,b"</sheetData>") {return .None}
+    .Some(move out)
+}
+priv fn external_archive(input:[u8],sst:u32,cap:u64) -> Option<Vec<u8>> fails {zip.Error} {
+    let opts=zip.Options {max_entries:32u64,max_archive_bytes:8_388_608u64,max_entry_bytes:24_000_001u64,max_inflated_bytes:25_165_824u64,max_inflate_bytes:24_000_001u64}
+    let a=zip.Archive.from_bytes_with(input,opts)?
+    let sheet=zip.Archive.bytes(a,"xl/worksheets/sheet1.xml",opts)?
+    let shared:Vec<u8>=[]
+    let offs:Vec<u64>=[]
+    if sst==1u32 {
+        let data=zip.Archive.bytes(a,"xl/sharedStrings.xml",opts)?
+        if !simple_sst(data.view_of(),mut shared,mut offs) {return .None}
+    }
+    external_sheet(sheet.view_of(),shared.view_of(),offs.view_of(),cap)
+}
+@export("xlsx_external_to_rows")
+pub fn xlsx_external_to_rows(input:[u8],mut out:[u8],sst:u32) -> i32 {
+    if input.len<256u64||input.len>8_388_608u64||out.len<8u64||out.len>15_728_640u64||sst>1u32 {return -2}
+    let r:Result<Option<Vec<u8>>,zip.Error>=try {.Ok(external_archive(input,sst,out.len)?)}catch{e=>.Err(e)}
+    match move r {
+        .Err(_)=>-1,
+        .Ok(v)=>match move v {
+            .None=>-1,
+            .Some(frame)=>{
+                if frame.len()>out.len {return -3}
+                let n=frame.len().to_i32()
+                let _=std.slice.copy_bytes(mut out[0..frame.len()],frame.view_of())
+                n
+            },
+        },
+    }
+}
