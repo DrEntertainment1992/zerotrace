@@ -3,7 +3,7 @@
 import {parsePNG,pngICC,dpiOf} from '../../png-depth.mjs';
 import {readPNGExif} from '../../png-exif.mjs';
 import {standardSRGB} from '../../srgb-reference.js';
-import {attachTIFFMetadata,verifyICC,verifyTIFFSamples} from '../tiff16/core.mjs?v=0187';
+import {attachTIFFMetadata,verifyICC,verifyTIFFSamples} from '../tiff16/core.mjs?v=0189';
 import {MAX_RESULTS,planSize} from '../../formats.js';
 const MiB=1048576,MAX=4_000_000;
 const fail=s=>{throw Error('Blood TIFF8: '+s)};

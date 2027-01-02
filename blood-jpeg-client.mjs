@@ -2,9 +2,9 @@
 // codec loading failure, release it and continue with the normal converter.
 // No source buffer is transferred/detached; the File is still available.
 export function canTryBlood(file,type,target,options={},policy={}){
- return options.disableBlood!==true&&((type==='JPEG'&&target==='PNG')||(type==='PNG'&&(target==='JPEG'||target==='TIFF'))||(['TIFF','BMP','GIF','WebP'].includes(type)&&target==='PNG'))&&file.size>0&&file.size<=(['TIFF','BMP'].includes(type)?24:8)*1048576&&!options.resize&&(['TIFF','BMP','GIF','WebP'].includes(type)||target==='TIFF'||!options.quality||Math.abs(Number(options.quality)-.9)<1e-8)&&!options.pdfIcc&&!options.dpiOverride&&policy.maxPixels>=4000000;
+ return options.disableBlood!==true&&((type==='JPEG'&&(target==='PNG'||target==='TIFF'))||(type==='PNG'&&(target==='JPEG'||target==='TIFF'))||(['TIFF','BMP','GIF','WebP'].includes(type)&&target==='PNG'))&&file.size>0&&file.size<=(['TIFF','BMP'].includes(type)?24:8)*1048576&&!options.resize&&(['TIFF','BMP','GIF','WebP'].includes(type)||target==='TIFF'||!options.quality||Math.abs(Number(options.quality)-.9)<1e-8)&&!options.pdfIcc&&!options.dpiOverride&&policy.maxPixels>=4000000;
 }
-export async function tryBloodFile(file,type,target,options,policy,signal,progress=()=>{},workerFactory=()=>new Worker(new URL('./blood-jpeg-worker.mjs?v=0187',import.meta.url),{type:'module'}),timeout=15000){
+export async function tryBloodFile(file,type,target,options,policy,signal,progress=()=>{},workerFactory=()=>new Worker(new URL('./blood-jpeg-worker.mjs?v=0189',import.meta.url),{type:'module'}),timeout=15000){
  if(signal?.aborted)throw new DOMException('Отменено','AbortError');
  if(!canTryBlood(file,type,target,options,policy))return null;
  return new Promise((ok,fail)=>{
@@ -25,7 +25,7 @@ export async function tryBloodFile(file,type,target,options,policy,signal,progre
 // Reuse one verified WASM instance over a sequential batch. Never reuse
 // a worker after timeout, a codec failure, or cancellation; the input File
 // belongs to the caller. No parallel work is sent to the same worker.
-export function createBloodBatch(workerFactory=()=>new Worker(new URL('./blood-jpeg-worker.mjs?v=0187',import.meta.url),{type:'module'}),timeout=15000){
+export function createBloodBatch(workerFactory=()=>new Worker(new URL('./blood-jpeg-worker.mjs?v=0189',import.meta.url),{type:'module'}),timeout=15000){
  let worker=null,active=null,closed=false,route=null;
  const drop=()=>{try{worker?.terminate()}catch{}worker=null;route=null;};
  const close=()=>{closed=true;if(active)active();else drop();};

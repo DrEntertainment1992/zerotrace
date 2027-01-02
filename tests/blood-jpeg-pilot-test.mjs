@@ -57,14 +57,14 @@ test('pilot tightly gates the ordinary converter; resize, nondefault quality, ot
  const f={size:standard.length};
  for(const fn of [canTryBlood,eligiblePilot]){
   assert(fn(f,'JPEG','PNG',opts,policy));
-  assert(!fn(f,'JPEG','PNG',{...opts,disableBlood:true},policy));assert(!fn(f,'JPEG','TIFF',opts,policy));assert(!fn(f,'JPEG','PNG',{...opts,resize:2048},policy));
+  assert(!fn(f,'JPEG','PNG',{...opts,disableBlood:true},policy));assert(!fn(f,'JPEG','WebP',opts,policy));assert(!fn(f,'JPEG','PNG',{...opts,resize:2048},policy));
   assert(!fn(f,'JPEG','PNG',{...opts,quality:1},policy));assert(!fn({size:9*1048576},'JPEG','PNG',opts,policy));
  }
 });
 function stub(kind,events){return {postMessage(){events.push('post');if(kind==='throw')throw Error('load');if(kind==='fallback')queueMicrotask(()=>this.onmessage({data:{fallback:true}}));if(kind==='success')queueMicrotask(()=>this.onmessage({data:{result:{bytes:Uint8Array.of(1),metadata:{engine:'blood-jpeg'}}}}));if(kind==='trap')queueMicrotask(()=>this.onerror({message:'trap'}))},terminate(){events.push('terminated')}};}
 test('disposable worker resolves to original codec on unsupported, trap, timeout and load error',async()=>{
  for(const mode of ['fallback','trap','timeout','throw']){const events=[];assert.equal(await tryBloodFile({size:1},'JPEG','PNG',opts,policy,null,()=>{},()=>stub(mode,events),10),null);assert.deepEqual(events,['post','terminated']);}
- const events=[];assert.equal(await tryBloodFile({size:1},'JPEG','TIFF',opts,policy,null,()=>{},()=>stub('success',events),10),null);assert.deepEqual(events,[]);
+ const events=[];assert.equal(await tryBloodFile({size:1},'JPEG','WebP',opts,policy,null,()=>{},()=>stub('success',events),10),null);assert.deepEqual(events,[]);
 });
 test('successful pilot worker returns output and cancels distinctly without invoking fallback',async()=>{
  const events=[],result=await tryBloodFile({size:1},'JPEG','PNG',opts,policy,null,()=>{},()=>stub('success',events),10);assert.equal(result.metadata.engine,'blood-jpeg');assert.deepEqual(events,['post','terminated']);

@@ -1,0 +1,6 @@
+Package {
+ name: "jpegtifflab"
+ caps: []
+ deps: [Dep { name: "image", source: .Path { path: "../src/pkg/image" } }]
+ ffi: Ffi { symbols: ["jpeg_to_tiff"] }
+}
