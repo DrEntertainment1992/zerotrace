@@ -3,12 +3,12 @@
 import {checkPNG8Input} from '../png8/core.mjs?v=0185';
 import {checkStillJPEG,verifyStillRGBA} from '../stilljpeg/core.mjs?v=0192';
 import {verifyRasterRGBA} from '../rasterjpeg/core.mjs?v=0190';
-import {attachTIFFMetadata,verifyTIFFSamples} from '../tiff16/core.mjs?v=0189';
+import {attachTIFFMetadata,verifyTIFFSamples} from '../tiff16/core.mjs?v=0194';
 import {MAX_RESULTS} from '../../formats.js';
 const MiB=1048576,MAX=4_000_000;
 const refuse=s=>{throw Error('Blood BMP/GIF/WebP → TIFF: '+s)};
 const round=d=>d?{x:Math.round(d.x*100)/100,y:Math.round(d.y*100)/100}:null;
-export const RASTERTIFF_HASH='beb298193e74561a749d3c3bad35139f7db5568d15f5cf318d7d79263b0aaf37';
+export const RASTERTIFF_HASH='42d21ba0422c7345c162c2777ebbe9fb08aa6c2e616b5d81694e6c2d1959175e';
 export async function makeBloodRasterTIFF(bytes){
  const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),v=>v.toString(16).padStart(2,'0')).join('');
  if(hash!==RASTERTIFF_HASH)refuse('неверная контрольная сумма');
@@ -50,5 +50,5 @@ export async function pilotRasterTIFF(input,type,policy,options={},init,report=(
  const {bytes,source}=nativeRasterTIFF(await init('rastertiff'),input,m);
  if(bytes.length>MAX_RESULTS||bytes.length>(Number.isFinite(options.remaining)?options.remaining:MAX_RESULTS))refuse('лимит результата');
  const v=verifyTIFFSamples(bytes,m,8,source);
- return {bytes,mime:'image/tiff',width:m.p.width,height:m.p.height,metadata:{sourceDpi:round(m.dpi),outputDpi:round(v.dpi),iccPresent:!!m.icc,iccPreserved:m.icc?true:null,profileBytes:m.icc?.length||0,sourceDepth:8,outputDepth:8,engine:'blood-raster-tiff',note:'Blood: '+type+' → TIFF '+(v.compression===8?'Deflate':'без сжатия')+', без промежуточного PNG. Проверены '+v.samples.toLocaleString('ru-RU')+' цветовых сэмплов, DPI и ICC.'+(m.ch===4?' Прозрачность сохранена.':'')+' Исходный файл не изменён.'}};
+ return {bytes,mime:'image/tiff',width:m.p.width,height:m.p.height,metadata:{sourceDpi:round(m.dpi),outputDpi:round(v.dpi),iccPresent:!!m.icc,iccPreserved:m.icc?true:null,profileBytes:m.icc?.length||0,sourceDepth:8,outputDepth:8,engine:'blood-raster-tiff',note:'Blood: '+type+' → TIFF '+(v.compression===8?(v.predictor===2?'Deflate + Predictor':'Deflate'):'без сжатия')+', без промежуточного PNG. Проверены '+v.samples.toLocaleString('ru-RU')+' цветовых сэмплов, DPI и ICC.'+(m.ch===4?' Прозрачность сохранена.':'')+' Исходный файл не изменён.'}};
 }

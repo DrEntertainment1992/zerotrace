@@ -70,7 +70,7 @@ function readIFD(bytes){
   const pos=n*size<=4?at+8:d.getUint32(at+8);if(pos<8||pos+n*size>bytes.length)refuse('повреждён TIFF-тег');
   tags.set(tag,{tag,type,n,at,pos,bytes:bytes.subarray(pos,pos+n*size),entry:bytes.subarray(at,at+12)});
  }
- const allowed=[256,257,258,259,262,273,277,278,279,282,283,284,296,338,34675];
+ const allowed=[256,257,258,259,262,273,277,278,279,282,283,284,296,317,338,34675];
  if([...tags.keys()].some(t=>!allowed.includes(t)))refuse('непроверенный TIFF-тег');
  const values=(tag,type)=>{const a=tags.get(tag);if(!a||a.type!==type)refuse('отсутствует TIFF-тег '+tag);const b=view(a.bytes);return Array.from({length:a.n},(_,i)=>type===3?b.getUint16(2*i):b.getUint32(4*i));};
  const one=(tag,type)=>{const a=values(tag,type);if(a.length!==1)refuse('неверный TIFF-тег '+tag);return a[0]};
@@ -111,6 +111,8 @@ export function verifyTIFFSamples(bytes,m,depth,referenceRows=null){
  if(![8,16].includes(depth)||m.p.depth!==depth)refuse('неверная разрядность');
  const t=readIFD(bytes),w=t.one(256,4),h=t.one(257,4),ch=t.one(277,3),rps=t.one(278,4),alpha=[4,6].includes(m.p.color),compression=t.one(259,3);
  if(w!==m.p.width||h!==m.p.height||ch!==m.ch||!rps||t.one(284,3)!==1||(compression!==8&&!(referenceRows&&depth===8&&compression===1))||t.one(262,3)!==([0,4].includes(m.p.color)?1:2))refuse('геометрия TIFF не совпала');
+ const predictor=t.tags.has(317)?t.one(317,3):1;
+ if(t.tags.has(317)&&!(referenceRows&&depth===8&&compression===8&&predictor===2))refuse('непроверенный TIFF predictor');
  const bps=t.values(258,3);if(bps.length!==ch||bps.some(n=>n!==depth))refuse('TIFF не '+depth+' бит');
  if(alpha?t.one(338,3)!==2:t.tags.has(338))refuse('альфа изменена');
  const icc=t.tags.get(34675);if(icc&&icc.type!==7||!equal(icc?.bytes||null,m.icc)||!near(resolution(t),m.dpi))refuse('DPI или ICC изменены');
@@ -124,7 +126,9 @@ export function verifyTIFFSamples(bytes,m,depth,referenceRows=null){
   const compare=(data,final)=>{
    if(used+data.length>expected)refuse('слишком большая полоса');
    let at=0;while(at<data.length){const y=Math.floor(used/rowBytes),x=used%rowBytes,take=Math.min(rowBytes-x,data.length-at),base=(y0+y)*source.stride+1+x;
-    for(let i=0;i<take;i++)if(data[at+i]!==source.raw[base+i])refuse('изменён '+depth+'-битный сэмпл');
+    if(predictor===2){
+     for(let i=0;i<take;i++){const expected=x+i<ch?source.raw[base+i]:(source.raw[base+i]-source.raw[base+i-ch])&255;if(data[at+i]!==expected)refuse('изменён '+depth+'-битный сэмпл predictor');}
+    }else for(let i=0;i<take;i++)if(data[at+i]!==source.raw[base+i])refuse('изменён '+depth+'-битный сэмпл');
     at+=take;used+=take;
    }
    ended=ended||final;
@@ -133,7 +137,7 @@ export function verifyTIFFSamples(bytes,m,depth,referenceRows=null){
   else {const decoder=new Unzlib(compare);for(let q=0;q<src.length;q+=4096)decoder.push(src.subarray(q,Math.min(src.length,q+4096)),q+4096>=src.length);}
   if(!ended||used!==expected)refuse('неполная полоса TIFF');
  }
- return {icc:icc?.bytes||null,dpi:resolution(t),samples:w*h*ch,compression};
+ return {icc:icc?.bytes||null,dpi:resolution(t),samples:w*h*ch,compression,predictor};
 }
 export function nativeTIFF16(e,bytes,m,metadata=false){
  const {width:w,height:h}=m.p,raw=w*h*m.ch*2,cap=Math.min(40*MiB,Math.ceil(raw*1.02)+MiB);

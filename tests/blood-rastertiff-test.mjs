@@ -55,3 +55,31 @@ test('strict route eligibility and resource limits; animation rejected',async()=
  assert.throws(()=>checkRasterTIFF(bmpFixture(32,32,{bits:32}),'BMP',policy));
  await assert.rejects(pilotRasterTIFF(b,'GIF',policy,{...opts,remaining:1},init),/памяти|лимит результата/);
 });
+test('large multi-strip horizontal predictor is reversible and refuses tampering',()=>{
+ const b=bmpFixture(641,129,{bits:24,dpi:false}),m=checkRasterTIFF(b,'BMP',policy);
+ // Distinct row origins and channel gradients, with modulo-256 wraparound.
+ for(let y=0;y<m.height;y++)for(let x=0;x<m.width;x++){
+  const i=m.off+y*m.stride+3*x;b[i]=(3*x+y)&255;b[i+1]=(x+7*y)&255;b[i+2]=(x*2+y*11)&255;
+ }
+ const r=nativeRasterTIFF(e,b,m),v=verifyTIFFSamples(r.bytes,m,8,r.source);assert.equal(v.predictor,2);assert.equal(v.compression,8);
+ const d=new DataView(r.bytes.buffer,r.bytes.byteOffset,r.bytes.byteLength),off=d.getUint32(4),n=d.getUint16(off);let pred=0,rps=0;
+ for(let i=0;i<n;i++){let p=off+2+12*i;if(d.getUint16(p)===317)pred=p;if(d.getUint16(p)===278)rps=d.getUint32(p+8)}
+ assert.ok(pred&&rps>1&&rps<m.height);
+ const corrupt=r.bytes.slice();new DataView(corrupt.buffer).setUint16(pred+8,1);assert.throws(()=>verifyTIFFSamples(corrupt,m,8,r.source),/predictor/);
+ for(const i of [1,3, m.width*m.ch, r.source.stride+1, r.source.stride*rps+1]){
+  const original=r.source.raw[i];r.source.raw[i]^=1;assert.throws(()=>verifyTIFFSamples(r.bytes,m,8,r.source),/сэмпл/);r.source.raw[i]=original;
+ }
+ assert.equal(verifyTIFFSamples(r.bytes,m,8,r.source).samples,m.width*m.height*3);
+});
+test('optimized predictor TIFF converts through existing Blood TIFF → PNG codec byte-exact',async()=>{
+ const b=bmpFixture(641,129,{bits:24}),m=checkRasterTIFF(b,'BMP',policy);
+ for(let y=0;y<m.height;y++)for(let x=0;x<m.width;x++){
+  const i=m.off+y*m.stride+3*x;b[i]=(3*x+y)&255;b[i+1]=(x+7*y)&255;b[i+2]=(x*2+y*11)&255;
+ }
+ const r=nativeRasterTIFF(e,b,m);assert.equal(verifyTIFFSamples(r.bytes,m,8,r.source).predictor,2);
+ const {makeBloodPNG8,pilotPNG8}=await import('../blood-lab/png8/core.mjs');
+ const {parsePNG,decodeRows}=await import('../png-depth.mjs');
+ const codec=await makeBloodPNG8(await fs.readFile(new URL('../blood-lab/png8/png8.wasm',import.meta.url)));
+ const p=await pilotPNG8(r.bytes,'TIFF',policy,opts,async()=>codec),png=parsePNG(p.bytes),rows=decodeRows(png);
+ assert.deepEqual(rows.raw,r.source.raw);assert.deepEqual(p.metadata.sourceDpi,p.metadata.outputDpi);
+});
