@@ -1,0 +1,6 @@
+Package {
+ name: "pdftextlab"
+ caps: []
+ deps: [Dep { name: "pdf", source: .Path { path: "../src/pkg/pdf" } }]
+ ffi: Ffi { symbols: ["pdf_to_text"] }
+}

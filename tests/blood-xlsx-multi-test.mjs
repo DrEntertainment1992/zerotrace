@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import {makeBloodXLSX} from '../blood-lab/xlsx/core.mjs';
 import {convertData} from '../data-core.js';
-import {unpackZip,packZip} from '../zip-core.js?v=0222';
+import {unpackZip,packZip} from '../zip-core.js?v=0223';
 import * as X from '../vendor/sheetjs/xlsx.mjs';
 const c=await makeBloodXLSX(await fs.readFile(new URL('../blood-lab/xlsx/xlsx.wasm',import.meta.url)));
 const encode=s=>new TextEncoder().encode(s),decode=b=>new TextDecoder().decode(b);

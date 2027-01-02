@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import {makeBloodXLSX,verifyXLSX,frameXlsx} from '../blood-lab/xlsx/core.mjs';
 import {makeBloodCSV} from '../blood-lab/csv/core.mjs';
 import {convertData} from '../data-core.js';
-import {unpackZip,packZip} from '../zip-core.js?v=0222';
+import {unpackZip,packZip} from '../zip-core.js?v=0223';
 import * as X from '../vendor/sheetjs/xlsx.mjs';
 const binary=await fs.readFile(new URL('../blood-lab/xlsx/xlsx.wasm',import.meta.url)),c=await makeBloodXLSX(binary),csv=await makeBloodCSV(await fs.readFile(new URL('../blood-lab/csv/csv.wasm',import.meta.url))),encode=s=>new TextEncoder().encode(s),decode=b=>new TextDecoder().decode(b);
 function expected(rows){const w=Math.max(...rows.map(r=>r.length));return rows.map(r=>Array.from({length:w},(_,i)=>r[i]??null))}
@@ -54,7 +54,7 @@ test('worker entrypoint produces native XLSX for real input and small fallback',
  const originalFetch=globalThis.fetch,originalSelf=globalThis.self;let result;
  try{
   globalThis.fetch=async url=>new Response(await fs.readFile(new URL(url)),{status:200});globalThis.self={postMessage(v){result=v}};
-  await import('../data-worker.js?v=0222');
+  await import('../data-worker.js?v=0223');
   const input=encode('имя;код\r\n'+'строка;000123\r\n'.repeat(2500));
   await self.onmessage({data:{input:input.buffer,type:'CSV',target:'XLSX',name:'data.csv'}});assert.equal(result.results[0].metadata.writer,'blood-xlsx');
   await self.onmessage({data:{input:encode('[[1]]').buffer,type:'JSON',target:'XLSX',name:'tiny.json'}});assert.equal(result.results[0].metadata.writer,undefined);

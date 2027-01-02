@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import {frameDocx,verifyWrittenDocx,makeBloodDOCXWriter} from '../blood-lab/docx/writer.mjs';
 import {parseDocx,parseHtml,plainDoc,makeDocx,convertDocument} from '../doc-core.js';
-import {packZip,unpackZip} from '../zip-core.js?v=0222';
+import {packZip,unpackZip} from '../zip-core.js?v=0223';
 const c=await makeBloodDOCXWriter(await fs.readFile(new URL('../blood-lab/docx/write/docx-write.wasm',import.meta.url)));
 const enc=s=>new TextEncoder().encode(s),dec=b=>new TextDecoder().decode(b);
 const p=(text,level=0)=>({kind:'p',text,level}),tbl=rows=>({kind:'table',rows}),args=(input,type)=>({input,type,target:'DOCX',name:'test.'+type.toLowerCase()});

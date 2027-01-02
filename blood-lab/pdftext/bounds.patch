@@ -1,0 +1,43 @@
+--- a/pkg/pdf/obj.blood
++++ b/pkg/pdf/obj.blood
+@@ -1,26 +1,26 @@
+ /// Core PDF error types, safety limits, and compact `Copy` object arena.
+ namespace pdf
+ 
+-pub const MAX_FILE_SIZE: u64 = 536_870_912
+-pub const MAX_XREF_SIZE: u64 = 2_000_000
+-pub const MAX_XREF_CHAIN: u64 = 128
++pub const MAX_FILE_SIZE: u64 = 4_194_304
++pub const MAX_XREF_SIZE: u64 = 50_000
++pub const MAX_XREF_CHAIN: u64 = 16
+ pub const MAX_DEPTH: u64 = 64
+ pub const MAX_PAREN_DEPTH: u64 = 256
+-pub const MAX_OBJSTM_SIZE: u64 = 67_108_864
+-pub const MAX_OBJSTM_N: u64 = 500_000
++pub const MAX_OBJSTM_SIZE: u64 = 8_388_608
++pub const MAX_OBJSTM_N: u64 = 50_000
+ /// Cumulative entries across all loaded object streams. Matches `MAX_XREF_SIZE`, the most objects a file can index.
+ pub const MAX_TOTAL_OBJSTM_SLOTS: u64 = MAX_XREF_SIZE
+-pub const MAX_STREAM_DECODE: u64 = 134_217_728
+-pub const MAX_DOC_TEXT_DECODE: u64 = 268_435_456
+-pub const MAX_DOC_TEXT_OUTPUT: u64 = 268_435_456
+-pub const MAX_PREALLOC: u64 = 16_777_216
+-pub const MAX_PAGES: u64 = 1_000_000
++pub const MAX_STREAM_DECODE: u64 = 16_777_216
++pub const MAX_DOC_TEXT_DECODE: u64 = 16_777_216
++pub const MAX_DOC_TEXT_OUTPUT: u64 = 8_388_608
++pub const MAX_PREALLOC: u64 = 2_097_152
++pub const MAX_PAGES: u64 = 30
+ pub const MAX_OUTLINE_ITEMS: u64 = 4096
+-pub const MAX_DEFLATE_BLOCKS: u64 = 1_000_000
+-priv const MAX_ARENA_OBJS: u64 = 4_000_000
+-priv const MAX_ARENA_ITEMS: u64 = 4_000_000
++pub const MAX_DEFLATE_BLOCKS: u64 = 100_000
++priv const MAX_ARENA_OBJS: u64 = 200_000
++priv const MAX_ARENA_ITEMS: u64 = 200_000
+ priv const MAX_ARENA_POOL_BYTES: u64 = MAX_STREAM_DECODE
+-priv const MAX_COLLECTION_ELEMS: u64 = 1_048_576
++priv const MAX_COLLECTION_ELEMS: u64 = 50_000
+ 
+ @derive(Eq, Show)
+ pub enum Error {

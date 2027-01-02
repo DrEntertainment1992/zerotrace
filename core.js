@@ -1,6 +1,7 @@
-import {tryBloodFile,canTryBlood} from './blood-jpeg-client.mjs?v=0222';
-export {createBloodBatch} from './blood-jpeg-client.mjs?v=0222';
+import {tryBloodFile,canTryBlood} from './blood-jpeg-client.mjs?v=0223';
+export {createBloodBatch} from './blood-jpeg-client.mjs?v=0223';
 import {checkConverterSize} from './converter-limits.mjs?v=017';
+import {startPDFTextPilot} from './pdf-text-pilot.mjs?v=0223';
 import {localPDFTask} from './pdf-local-range.mjs?v=017';
 import {inspectFile,imageInfo,planSize,limits,MAX_RESULTS,MiB} from './formats.js?v=007';
 import {PackedCMapReaderFactory,PackedStandardFontDataFactory} from './pdf-resources.js';
@@ -26,7 +27,7 @@ function canvas(w,h,policy=limits()){
 async function encode(c,mime='image/png',q=.9){let b=await new Promise(r=>c.toBlob(r,mime,q));if(!b||b.type!==mime)throw Error('Браузер не смог кодировать изображение');return b}
 function dataWorker(payload,transfers,signal){
  abortCheck(signal);return new Promise((ok,fail)=>{
- const w=new Worker(new URL('./data-worker.js?v=0222',import.meta.url),{type:'module'});let done=false;
+ const w=new Worker(new URL('./data-worker.js?v=0223',import.meta.url),{type:'module'});let done=false;
  const finish=(error,result)=>{if(done)return;done=true;clearTimeout(timer);signal?.removeEventListener('abort',cancel);w.terminate();error?fail(error):ok(result)};
  const cancel=()=>finish(new DOMException('Отменено','AbortError'));
  const timer=setTimeout(()=>finish(Error('Лимит времени обработки таблицы или архива.')),45000);
@@ -122,14 +123,17 @@ export async function convertFile(file,type,target,options={},onResult=()=>{},on
   const results=await dataWorker({input,type,target,name:file.name,remaining:o.remaining??MAX_RESULTS},[input],signal);for(const r of results){abortCheck(signal);onResult(dataResult(r))}return;
  }
  if(type==='PDF'&&target==='TXT'){
-  onProgress('Извлечение текстового слоя PDF');const pdf=await pdfModule();abortCheck(signal);
-  const {task}=localPDFTask(pdf,file,{isEvalSupported:false,enableXfa:false,useWasm:false,disableAutoFetch:true,disableStream:true,disableRange:true,CMapReaderFactory:PackedCMapReaderFactory,StandardFontDataFactory:PackedStandardFontDataFactory,useWorkerFetch:false,cMapPacked:true});
+  onProgress('Извлечение текстового слоя PDF');
+  const pilot=startPDFTextPilot(file,(input,pilotSignal)=>dataWorker({pdfTextPilot:true,input},[input],pilotSignal),signal);
+  let pdf;try{pdf=await pdfModule();abortCheck(signal)}catch(e){pilot.stop();throw e}
+  let task;try{({task}=localPDFTask(pdf,file,{isEvalSupported:false,enableXfa:false,useWasm:false,disableAutoFetch:true,disableStream:true,disableRange:true,CMapReaderFactory:PackedCMapReaderFactory,StandardFontDataFactory:PackedStandardFontDataFactory,useWorkerFetch:false,cMapPacked:true}))}catch(e){pilot.stop();throw e}
   const cancel=()=>{task.destroy().catch(()=>{})};signal?.addEventListener('abort',cancel,{once:true});
   try{const doc=await task.promise;if(doc.numPages>30)throw Error('Максимум 30 страниц');let pages=[],length=0;
    for(let i=1;i<=doc.numPages;i++){abortCheck(signal);onProgress('Текст страницы '+i+'/'+doc.numPages);const page=await doc.getPage(i);try{const t=await page.getTextContent();const str=t.items.map(x=>typeof x.str==='string'?x.str+(x.hasEOL?'\n':' '):'').join('').trimEnd();length+=str.length;if(length>8*MiB)throw Error('Текст PDF превышает предел');pages.push(str)}finally{page.cleanup()}}
    if(!pages.some(x=>x.trim()))throw Error('В PDF нет текстового слоя. Для сканов требуется OCR, пока не поддерживается.');
-   const blob=new Blob([pages.join('\n\f\n')],{type:'text/plain;charset=utf-8'});if(blob.size>(o.remaining??MAX_RESULTS))throw Error('Результат превышает предел');onResult({blob,name:base+'.txt',metadata:{kind:'document',note:'Текстовый слой PDF; расположение, изображения и оформление не переносятся. Страницы без текста: '+pages.filter(x=>!x.trim()).length+'.'}})
-  }finally{signal?.removeEventListener('abort',cancel);await task.destroy().catch(()=>{})}return;
+   const checked=await pilot.choose(pages);abortCheck(signal);
+   const blob=new Blob([checked.pages.join('\n\f\n')],{type:'text/plain;charset=utf-8'});if(blob.size>(o.remaining??MAX_RESULTS))throw Error('Результат превышает предел');onResult({blob,name:base+'.txt',metadata:{kind:'document',...(checked.native?{engine:'blood-pdf-text'}:{}),note:(checked.native?'Blood: текст и порядок всех страниц проверены PDF.js. ':'')+'Текстовый слой PDF; расположение, изображения и оформление не переносятся. Страницы без текста: '+pages.filter(x=>!x.trim()).length+'.'}})
+  }finally{pilot.stop();signal?.removeEventListener('abort',cancel);await task.destroy().catch(()=>{})}return;
  }
  if(type==='PDF'){
   onProgress('Проверка цветовых профилей PDF');const color=await inspectPDF(file,!!o.allowPdfColorConvert,signal);

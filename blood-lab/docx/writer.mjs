@@ -1,4 +1,4 @@
-import {unpackZip} from '../../zip-core.js?v=0222';
+import {unpackZip} from '../../zip-core.js?v=0223';
 const MiB=1048576,MAX=10*MiB,enc=new TextEncoder(),dec=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}),fail=()=>{throw Error('Blood DOCX: неподдерживаемый исходный текст')};
 function valid(s){if(typeof s!=='string'||/[\u0000-\u0008\u000b-\u000f\u0010-\u001f\ufffe\uffff]/u.test(s)||/[\ud800-\udfff]/u.test(s))fail();return s}
 export function frameDocx(blocks){
@@ -74,4 +74,4 @@ export async function makeBloodDOCXWriter(bytes){
  const mod=await WebAssembly.compile(bytes);if(WebAssembly.Module.imports(mod).length)fail();const {exports:e}=await WebAssembly.instantiate(mod);e.__wasm_call_ctors?.();
  return {...writerAPI(e),get heapBytes(){return e.memory.buffer.byteLength}};
 }
-export async function loadBloodDOCXWriter(){try{const r=await fetch(new URL('./write/docx-write.wasm?v=0222',import.meta.url),{credentials:'same-origin'});if(!r.ok)return null;return await makeBloodDOCXWriter(await r.arrayBuffer())}catch{return null}}
+export async function loadBloodDOCXWriter(){try{const r=await fetch(new URL('./write/docx-write.wasm?v=0223',import.meta.url),{credentials:'same-origin'});if(!r.ok)return null;return await makeBloodDOCXWriter(await r.arrayBuffer())}catch{return null}}

@@ -1,0 +1,26 @@
+namespace pdftextlab
+
+priv fn read_text(input:[u8],mut result:[u8]) -> i32 fails {pdf.Error} {
+    let doc=pdf.parse_doc(input)?
+    let declared=pdf.quick_page_count(input,mut doc)?
+    if declared==0u64||declared>30u64 {return -2}
+    let pages=pdf.collect_pages_strict(input,mut doc)?
+    if pages.len()!=declared {return -2}
+    let text=std.bytes.Bytes.new()
+    pdf.extract_all_text_with_limits(input,mut doc,pages.view_of(),mut text,16_777_216u64,8_388_608u64)?
+    let raw=text.view_of()
+    if raw.len()==0u64||raw.len()>result.len||raw[raw.len()-1u64]!=12u8 {return -3}
+    let count=0u64
+    for v in raw {
+        if v==12u8 {count+=1u64}
+        else if v>126u8||(v<32u8&&v!=9u8&&v!=10u8&&v!=13u8) {return -1}
+    }
+    if count!=declared {return -1}
+    let _=std.slice.copy_bytes(mut result[0..raw.len],raw)
+    raw.len.to_i32()
+}
+@export("pdf_to_text")
+pub fn pdf_to_text(input:[u8],mut out:[u8]) -> i32 {
+    if input.len<8u64||input.len>4_194_304u64||out.len<1u64||out.len>8_388_608u64 {return -2}
+    try {read_text(input,mut out)?}catch{_=>-1}
+}

@@ -60,5 +60,5 @@ export async function makeBloodJSON(bytes){
  return {read(input){return run(input,null)},xlsxFrame(input){return run(input,'xlsx')},writeDelimited(input,sep){if(![',','\t'].includes(sep))fail('разделитель');return run(input,sep)},get heapBytes(){return e.memory.buffer.byteLength}};
 }
 export async function loadBloodJSON(){
- try{const r=await fetch(new URL('./json.wasm?v=0222',import.meta.url),{credentials:'same-origin'});if(!r.ok)return null;return await makeBloodJSON(await r.arrayBuffer())}catch{return null}
+ try{const r=await fetch(new URL('./json.wasm?v=0223',import.meta.url),{credentials:'same-origin'});if(!r.ok)return null;return await makeBloodJSON(await r.arrayBuffer())}catch{return null}
 }
