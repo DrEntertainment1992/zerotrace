@@ -1,0 +1,76 @@
+namespace icoencodelab
+
+priv fn orient(move img:image.Image,orientation:u32) -> image.Image {
+    if orientation==1u32 {return move img}
+    let w=img.w;let h=img.h
+    let ow=if orientation>=5u32 {h}else{w}
+    let oh=if orientation>=5u32 {w}else{h}
+    let pixels:Vec<u8>=Vec.filled(w.to_u64()*h.to_u64()*4u64,0u8)
+    {
+        let dst=pixels.view_of_mut()
+        let raw=img.pixels.view_of()
+        let iw=w.to_u64();let ih=h.to_u64()
+        for y in 0u64..oh.to_u64() {
+            for x in 0u64..ow.to_u64() {
+                let (sx,sy)=match orientation {
+                    2u32 => (iw-1u64-x,y),
+                    3u32 => (iw-1u64-x,ih-1u64-y),
+                    4u32 => (x,ih-1u64-y),
+                    5u32 => (y,x),
+                    6u32 => (y,ih-1u64-x),
+                    7u32 => (iw-1u64-y,ih-1u64-x),
+                    8u32 => (iw-1u64-y,x),
+                    _ => (x,y),
+                }
+                let i=(sy*iw+sx)*4u64;let j=(y*ow.to_u64()+x)*4u64
+                dst[j]=raw[i];dst[j+1u64]=raw[i+1u64];dst[j+2u64]=raw[i+2u64];dst[j+3u64]=raw[i+3u64]
+            }
+        }
+    }
+    image.Image {w:ow,h:oh,pixels:pixels}
+}
+
+priv fn checked(bytes:[u8],w:u32,h:u32,kind:u32,orientation:u32,size:u32,rw:u32,rh:u32,mut decoded:[u8],mut square:[u8]) -> Vec<u8> fails { image.Error } {
+    let caps=image.Caps { max_pixels:4_000_000 }
+    let img=if kind==1u32 { image.png_decode(bytes,caps,.Libpng)? } else if kind==2u32 { image.jpeg_decode_with(bytes,caps,image.JpegOptions {})? } else if kind==3u32 { image.zerotrace_decode_still(bytes,1u32,caps)? } else if kind==4u32 { image.bmp_decode_dib(bytes[14u64..bytes.len],caps)? } else if kind==5u32 { image.tiff_decode(bytes,caps)? } else if kind==6u32 { image.zerotrace_decode_still(bytes,2u32,caps)? } else { image.zerotrace_decode_vp8(bytes,caps)? }
+    if img.w!=w||img.h!=h||img.pixels.len()!=decoded.len {fail image.Error.Malformed}
+    let _=std.slice.copy_bytes(mut decoded,img.pixels.view_of())
+    let oriented=orient(move img,orientation)
+    let resized=if oriented.w==rw&&oriented.h==rh {move oriented}else{image.resize_with_cap(oriented,rw,rh,65_536u64)?}
+    let side=size.to_u64();let xx=(size-rw).to_u64()/2u64;let yy=(size-rh).to_u64()/2u64;let row=rw.to_u64()*4u64
+    let pixels:Vec<u8>=Vec.filled(side*side*4u64,0u8)
+    {
+        let dst=pixels.view_of_mut();let src=resized.pixels.view_of()
+        for y in 0u64..rh.to_u64() {
+            let at=((y+yy)*side+xx)*4u64
+            let _=std.slice.copy_bytes(mut dst[at..at+row],src[y*row..(y+1u64)*row])
+        }
+    }
+    let _=std.slice.copy_bytes(mut square,pixels.view_of())
+    let png=image.png_encode(image.Image {w:size,h:size,pixels:pixels})?
+    let s=if size==256u32 {0u8}else{size.to_u8()}
+    let out:Vec<u8>=Vec.with_capacity_u8(png.len()+22u64)
+    out.push_bytes([0u8,0u8,1u8,0u8,1u8,0u8,s,s,0u8,0u8,1u8,0u8,32u8,0u8])
+    out.push_u32_le(png.len().to_u32())
+    out.push_u32_le(22u32)
+    out.push_bytes(png.view_of())
+    out
+}
+
+@export("raster_to_ico")
+pub fn raster_to_ico(bytes:[u8],w:u32,h:u32,kind:u32,orientation:u32,size:u32,rw:u32,rh:u32,mut decoded:[u8],mut square:[u8],mut out:[u8]) -> i32 {
+    let count=w.to_u64()*h.to_u64()
+    let max_bytes=if kind==4u32||kind==5u32 {25_165_824u64}else{8_388_608u64}
+    if bytes.len<13u64||bytes.len>max_bytes||(kind==4u32&&bytes.len<54u64)||w==0u32||h==0u32||count>4_000_000u64||kind<1u32||kind>7u32||orientation<1u32||orientation>8u32||(kind!=2u32&&orientation!=1u32)||decoded.len!=count*4u64 {return -2}
+    if (size!=32u32&&size!=64u32&&size!=128u32&&size!=256u32)||rw==0u32||rh==0u32||rw>size||rh>size||square.len!=size.to_u64()*size.to_u64()*4u64 {return -2}
+    let result:Result<Vec<u8>,image.Error> = try { .Ok(checked(bytes,w,h,kind,orientation,size,rw,rh,mut decoded,mut square)?) } catch { e => .Err(e) }
+    match move result {
+        .Ok(ico)=> {
+            if ico.len()>out.len {return -3}
+            let n=ico.len().to_i32()
+            let _=std.slice.copy_bytes(mut out[0..ico.len()],ico.view_of())
+            n
+        },
+        .Err(_)=>-1,
+    }
+}

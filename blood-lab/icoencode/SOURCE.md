@@ -1,0 +1,7 @@
+# Blood raster → ICO (V0.19.8)
+Upstream anomalyco/blood v0.0.30, commit c28f09053cb2fdabfd3bd6ee6aa8222ad3614309. MIT; see ../LICENSE and notices. No upstream codec algorithms changed. Place both zerotrace_still_bridge.blood and zerotrace_vp8_bridge.blood in pinned src/pkg/image. Native Blood decodes compatible PNG8/JPEG/BMP/TIFF8/static GIF/WebP (VP8L and VP8), resizes using image.resize_with_cap (high precision premultiplied-alpha Lanczos3), pads the centered square with transparent pixels, encodes PNG and wraps the ICO directory in Blood. All four existing icon sizes 32/64/128/256. No additional quality modes. JS verifies source samples for PNG/BMP/TIFF/GIF, checks ICO header and every decompressed PNG RGBA value against the native square, transparent padding and exact pixels if not resized. JPEG/WebP decode and resizing independently checked against Pillow/libjpeg/libwebp/libtiff. Physical DPI, embedded ICC and ambiguous EXIF are not silently discarded; existing converter handles unsupported sources, animation, HDR, manual resizing and limits.
+Build workspace: put icoencode beside src/pkg/image; copy bridges there, remove only test-only verify dependency. Workspace { members: ["icoencode", "src/pkg/image"] }. From icoencode:
+```
+blood build icoencodelab --target wasm32-unknown-unknown --emit cdylib --release --opt 3 --offline -o icoencode.wasm
+```
+Blood 0.0.30 / LLVM19.1.7; see ../SOURCE.md. Binary 1156729 bytes, SHA-256 2fb93e1229c0a4530ece4461e42ba00c4fe9b6cd6c99ea89416f53a365bee814. No imports.
