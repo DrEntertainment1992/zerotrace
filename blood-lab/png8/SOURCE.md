@@ -1,0 +1,7 @@
+# Blood BMP/TIFF8 to PNG8 (V0.18.5)
+Upstream anomalyco/blood v0.0.30, commit c28f09053cb2fdabfd3bd6ee6aa8222ad3614309. MIT; see ../LICENSE and notices. No upstream codec changes: the local build workspace drops only its test-only verify dependency. Wrapper calls image.bmp_decode_dib or image.tiff_decode, then image.png_encode for RGB or explicit filtered-row PNG using Blood's compression and CRC to retain gray/straight-alpha channels. JavaScript independently verifies source BMP rows/palette or TIFF strips/predictor versus every output PNG sample, plus compatible ICC and physical DPI. Only BITMAPINFOHEADER uncompressed BMP (1/4/8/24-bit, normal palette and row padding) and single-page unsigned 8-bit TIFF with chunky gray/RGB and optional straight alpha, uncompressed or Deflate strips, are enabled. 24 MiB / 4 MP input and existing memory/result constraints. Other layouts fall back to the existing converter, no assumed ICC. No server, original unchanged.
+Build workspace: put wrapper at png8, pinned image package at ../src/pkg/image. workspace.blood at common parent: Workspace { members: ["png8", "src/pkg/image"] }. Build from png8:
+```
+blood build png8lab --target wasm32-unknown-unknown --emit cdylib --release --opt 3 --offline -o png8.wasm
+```
+Compiler/toolchain details: ../SOURCE.md, Blood 0.0.30 / LLVM19.1.7. Binary 326719 bytes, SHA-256 dc8cb0f200607cae6e3bdb2ce18a40a9531c6f208279e5c21dded2a7e203a0cd. No imports. Early compiler/codec remains unaudited independently; do not broaden resource limits without measurements.

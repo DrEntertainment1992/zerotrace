@@ -1,0 +1,6 @@
+Package {
+ name: "png8lab"
+ caps: []
+ deps: [Dep { name: "image", source: .Path { path: "../src/pkg/image" } }]
+ ffi: Ffi { symbols: ["raster8_to_png"] }
+}

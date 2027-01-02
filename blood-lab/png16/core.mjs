@@ -20,7 +20,9 @@ export async function makeBloodPNG16(bytes){
 export function eligiblePNG16(file,type,target,options={},policy={}){
  return options.disableBlood!==true&&type==='TIFF'&&target==='PNG'&&file.size>0&&file.size<=24*MiB&&!options.resize&&!options.pdfIcc&&!options.dpiOverride&&policy.maxPixels>=MAX;
 }
-export function checkPNG16Input(bytes,policy,options={}){
+export function checkPNG16Input(bytes,policy,options={}){return checkTIFFInput(bytes,policy,options,16)}
+export function checkTIFFInput(bytes,policy,options={},depth=16){
+ if(![8,16].includes(depth))fail('непроверенная разрядность');
  if(bytes.length<14||bytes.length>24*MiB)fail('размер входного файла');
  const le=bytes[0]===73&&bytes[1]===73;if(!le&&!(bytes[0]===77&&bytes[1]===77))fail('формат TIFF');
  const d=view(bytes),u16=p=>d.getUint16(p,le),u32=p=>d.getUint32(p,le);
@@ -42,7 +44,7 @@ export function checkPNG16Input(bytes,policy,options={}){
  const gray=photo===1,alpha=ch===(gray?2:4);
  if(ch!==(gray?1:3)&&!alpha)fail('число каналов');
  if(alpha?one(338)!==2:tags.has(338))fail('требуется прямая альфа');
- const bits=vals(258);if(bits.length!==ch||bits.some(x=>x!==16))fail('требуется 16 бит');
+ const bits=vals(258);if(bits.length!==ch||bits.some(x=>x!==depth))fail('требуется '+depth+' бит');
  if(tags.has(339)){const f=vals(339);if(f.length!==ch||f.some(x=>x!==1))fail('неподдерживаемый тип сэмпла')}
  const offsets=vals(273),lengths=vals(279),strips=Math.ceil(height/rps);
  if(offsets.length!==strips||lengths.length!==strips)fail('число полос');
@@ -61,17 +63,17 @@ export function checkPNG16Input(bytes,policy,options={}){
  planSize({width,height},{},policy);
  const retained=Number.isFinite(options.remaining)?Math.max(0,MAX_RESULTS-options.remaining):0;
  if(Math.max(28,5*2*ch)*width*height+bytes.length+3*(icc?.length||0)+32*MiB+retained>policy.budget)fail('лимит памяти');
- return {bytes,width,height,ch,gray,alpha,color:gray?(alpha?4:0):(alpha?6:2),le,comp,predictor,rps,offsets,lengths,icc,dpi,phys};
+ return {bytes,width,height,ch,depth,gray,alpha,color:gray?(alpha?4:0):(alpha?6:2),le,comp,predictor,rps,offsets,lengths,icc,dpi,phys};
 }
-function strip(m,i){
- const nrows=Math.min(m.rps,m.height-i*m.rps),count=nrows*m.width*m.ch*2,src=m.bytes.subarray(m.offsets[i],m.offsets[i]+m.lengths[i]);
+export function strip(m,i){
+ const nrows=Math.min(m.rps,m.height-i*m.rps),count=nrows*m.width*m.ch*(m.depth/8),src=m.bytes.subarray(m.offsets[i],m.offsets[i]+m.lengths[i]);
  if(m.comp===1){if(src.length!==count)fail('длина несжатой полосы');return src}
  const out=new Uint8Array(count);let p=0,ended=false;
  const z=new Unzlib((data,final)=>{if(p+data.length>count)fail('превышение длины полосы');out.set(data,p);p+=data.length;ended=ended||final});
  for(let j=0;j<src.length;j+=4096)z.push(src.subarray(j,Math.min(src.length,j+4096)),j+4096>=src.length);
  if(!ended||p!==count)fail('неполная полоса');return out;
 }
-function attachMetadata(raw,m){
+export function attachMetadata(raw,m){
  const p=parsePNG(raw);if(p.list.some(x=>!['IHDR','IDAT','IEND'].includes(x.type)))fail('неожиданные блоки native PNG');
  const parts=[SIG,p.list[0].raw];
  if(m.icc){const prefix=new TextEncoder().encode('Original ICC\0\0'),compressed=zlibSync(m.icc),payload=new Uint8Array(prefix.length+compressed.length);payload.set(prefix);payload.set(compressed,prefix.length);parts.push(chunk('iCCP',payload));}
