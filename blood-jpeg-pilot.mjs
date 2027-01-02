@@ -2,6 +2,7 @@
 // inputs do not enter Blood; the ordinary ImageMagick path remains authoritative.
 import {inspectJPEG,MAX_BYTES,MAX_PIXELS,makeBloodJPEG} from './blood-lab/jpeg/core.mjs';
 import {jpegMetadata,bloodPNG} from './blood-lab/jpeg/png-convert.mjs';
+import {makeBloodRaster,nativeBloodPNG} from './blood-lab/raster/core.mjs?v=0179';
 import {planSize,MAX_RESULTS} from './formats.js';
 const MiB=1048576;
 const ascii=(b,p,n)=>String.fromCharCode(...b.subarray(p,p+n));
@@ -67,19 +68,23 @@ export function eligiblePilot(file,type,target,options={},policy={}){
  return options.disableBlood!==true&&type==='JPEG'&&target==='PNG'&&file.size>0&&file.size<=MAX_BYTES&&!options.resize&&(!options.quality||Math.abs(Number(options.quality)-.9)<1e-8)&&!options.pdfIcc&&!options.dpiOverride&&policy.maxPixels>=MAX_PIXELS;
 }
 const rounded=d=>d?{x:Math.round(d.x*100)/100,y:Math.round(d.y*100)/100}:null;
-export async function pilotPNG(bytes,policy,options={},init=async()=>{
- const response=await fetch(new URL('./blood-lab/jpeg/jpeg.wasm?v=0173',import.meta.url),{credentials:'omit',cache:'force-cache'});
+export async function loadPilotCodec(kind){
+ const native=kind==='raster';
+ const response=await fetch(new URL(native?'./blood-lab/raster/raster.wasm?v=0179':'./blood-lab/jpeg/jpeg.wasm?v=0173',import.meta.url),{credentials:'omit',cache:'force-cache'});
  if(!response.ok)reject('локальный WASM недоступен');
- return makeBloodJPEG(await response.arrayBuffer());
-},report=()=>{}){
+ return native?makeBloodRaster(await response.arrayBuffer()):makeBloodJPEG(await response.arrayBuffer());
+}
+export async function pilotPNG(bytes,policy,options={},init=loadPilotCodec,report=()=>{}){
  const m=checkPilotJPEG(bytes);
  planSize({width:m.width,height:m.height},options,policy);
- // Extra conservative accounting for the RGBA WASM allocation, JS copies,
- // fflate filters/compression and re-opening the real result.
  if(25*m.width*m.height+bytes.length+32*MiB>policy.budget)reject('лимит памяти');
- report('Blood: локальное декодирование и запись PNG');
- const e=await init(),r=bloodPNG(e,bytes);
+ // New codec allocates its encoder scratch buffers inside WASM. The proven
+ // decoder + JS encoder remains an alternative on tighter memory budgets.
+ const kind=32*m.width*m.height+bytes.length+3*(m.icc?.length||0)+32*MiB<=policy.budget?'raster':'jpeg';
+ report(kind==='raster'?'Blood: декодирование JPEG и кодирование PNG':'Blood: декодирование JPEG; совместимая запись PNG');
+ const e=await init(kind),native=kind==='raster'&&typeof e.encode_png==='function'&&typeof e.compress_icc==='function';
+ const r=native?nativeBloodPNG(e,bytes):bloodPNG(e,bytes);
  if(r.bytes.length>MAX_RESULTS||r.bytes.length>(Number.isFinite(options.remaining)?options.remaining:MAX_RESULTS))reject('лимит результата');
  if(r.width!==m.w||r.height!==m.h||!same(m.icc,r.icc))reject('не совпали исходные метаданные');
- return {bytes:r.bytes,mime:'image/png',width:r.width,height:r.height,metadata:{sourceDpi:rounded(r.sourceDpi),outputDpi:rounded(r.dpi),iccPresent:!!r.icc,iccPreserved:r.icc?true:null,profileBytes:r.icc?.length||0,sourceDepth:8,engine:'blood-jpeg',note:'Blood + fflate: PNG без потери декодированных пикселей; проверены размеры, DPI и ICC.'}};
+ return {bytes:r.bytes,mime:'image/png',width:r.width,height:r.height,metadata:{sourceDpi:rounded(r.sourceDpi),outputDpi:rounded(r.dpi),iccPresent:!!r.icc,iccPreserved:r.icc?true:null,profileBytes:r.icc?.length||0,sourceDepth:8,engine:native?'blood-raster':'blood-jpeg',note:native?'Blood: JPEG → PNG, сжатие пикселей и ICC выполнены в Blood; проверены каждый пиксель, DPI и ICC.':'Blood + fflate: PNG без потери декодированных пикселей; проверены размеры, DPI и ICC.'}};
 }

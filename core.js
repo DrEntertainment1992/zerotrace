@@ -1,4 +1,5 @@
-import {tryBloodFile,canTryBlood} from './blood-jpeg-client.mjs?v=0177';
+import {tryBloodFile,canTryBlood} from './blood-jpeg-client.mjs?v=0179';
+export {createBloodBatch} from './blood-jpeg-client.mjs?v=0179';
 import {checkConverterSize} from './converter-limits.mjs?v=017';
 import {localPDFTask} from './pdf-local-range.mjs?v=017';
 import {inspectFile,imageInfo,planSize,limits,MAX_RESULTS,MiB} from './formats.js?v=007';
@@ -110,7 +111,7 @@ async function pdfModule(){
 }
 function baseName(name){return (name.replace(/\.[^.]+$/,'')||'file').replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_').slice(0,180)}
 function resultFile(r,name){return {blob:new Blob([r.bytes],{type:r.mime}),name,width:r.width,height:r.height,metadata:r.metadata}}
-export async function convertFile(file,type,target,options={},onResult=()=>{},onProgress=()=>{},signal){
+export async function convertFile(file,type,target,options={},onResult=()=>{},onProgress=()=>{},signal,bloodBatch=null){
  abortCheck(signal);const policy=limits(),base=baseName(file.name),o={...options};if(!TARGETS[type]?.includes(target)&&type!==target)throw Error('Неподдерживаемая пара');checkConverterSize(file.size,type,policy);
  if(MEDIA_TYPES.has(type)||type==='GIF'&&MEDIA_TYPES.has(target)){
   if(file.size>30*MiB)throw Error('Файл больше 30 МБ');const input=await file.arrayBuffer();
@@ -150,7 +151,7 @@ export async function convertFile(file,type,target,options={},onResult=()=>{},on
  }
  if(canTryBlood(file,type,target,o,policy)){
   onProgress('Проверяем совместимость JPEG с Blood');
-  const pilot=await tryBloodFile(file,type,target,o,policy,signal,onProgress);
+  const pilot=await (bloodBatch?bloodBatch.convert(file,type,target,o,policy,signal,onProgress):tryBloodFile(file,type,target,o,policy,signal,onProgress));
   abortCheck(signal);
   if(pilot){onResult(resultFile(pilot,`${base}.${EXT[target]}`));return}
   onProgress('JPEG: используем обычный локальный кодек');

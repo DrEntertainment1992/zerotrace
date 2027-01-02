@@ -1,0 +1,6 @@
+Package {
+    name: "rasterlab"
+    caps: []
+    deps: [Dep { name: "image", source: .Path { path: "../src/pkg/image" } }]
+    ffi: Ffi { symbols: ["decode_jpeg", "encode_png", "compress_icc"] }
+}
