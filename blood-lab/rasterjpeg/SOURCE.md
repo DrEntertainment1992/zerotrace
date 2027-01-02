@@ -1,0 +1,7 @@
+# Blood BMP/TIFF8 to JPEG (V0.19.0)
+Upstream anomalyco/blood v0.0.30, commit c28f09053cb2fdabfd3bd6ee6aa8222ad3614309. MIT; see ../LICENSE and notices. No upstream codec changes: native wrapper calls image.bmp_decode_dib or image.tiff_decode, then image.flatten_rgba (white background) if necessary and image.jpeg_encode (quality 90, 4:4:4). No intermediate PNG. Native wrapper also returns decoded RGBA8 and exports JPEG decoder. JS independently validates every BMP palette or TIFF strip/predictor source sample and straight alpha, carries compatible original RGB ICC bytes, checks known DPI is representable in integer JFIF within .06 DPI, and verifies JPEG dimensions/ICC/DPI and decoded quality against exact white-matte input (PSNR ≥30 dB and max error ≤120). Unsupported input, low score, non-default quality, resize, or module failure use original converter. TIFF16/HDR behavior unchanged. Pilot ≤24 MiB / 4 MP subject to memory and result budget.
+Build workspace: put rasterjpeg beside src/pkg/image from pinned source; remove only test-only verify dependency. Workspace { members: ["rasterjpeg", "src/pkg/image"] }. From rasterjpeg:
+```
+blood build rasterjpeglab --target wasm32-unknown-unknown --emit cdylib --release --opt 3 --offline -o rasterjpeg.wasm
+```
+Blood 0.0.30 / LLVM19.1.7; see ../SOURCE.md. Binary 327096 bytes; SHA-256 e91bf946d895a70a7b3e6b23e925d7314bc4ec707a2928a7f88a349f9206c0cc. No imports.
