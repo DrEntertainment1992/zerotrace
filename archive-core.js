@@ -1,9 +1,9 @@
-import {openZip} from './zip-core.js?v=010';
+import {openZip} from './zip-core.js?v=0188';
 import {imageInfo,MiB,MAX_FILE} from './formats.js?v=007';
 
-export function browseZip(bytes){
+export function browseZip(bytes,codec=null){
  if(bytes.byteLength>MAX_FILE)throw Error('Архив больше 30 МиБ');
- const archive=openZip(bytes,{limit:60*MiB,maxEntries:100});
+ const archive=openZip(bytes,{limit:60*MiB,maxEntries:100,codec});
  const paths=new Map();
  for(const entry of archive.entries){
   const path=entry.directory?entry.name.slice(0,-1):entry.name;

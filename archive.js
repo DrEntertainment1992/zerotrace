@@ -12,7 +12,7 @@ function note(msg){$('message').textContent=msg}
 function stopWorker(){if(pending){clearTimeout(pending.timer);pending.reject(Error('Чтение отменено'));pending=null}worker?.terminate();worker=null}
 function ask(action,data){
  if(!worker){
-  worker=new Worker(new URL('./archive-worker.js?v=010',import.meta.url),{type:'module'});
+  worker=new Worker(new URL('./archive-worker.js?v=0188',import.meta.url),{type:'module'});
   worker.onmessage=({data:r})=>{if(!pending||r.id!==pending.id)return;const p=pending;pending=null;clearTimeout(p.timer);r.error?p.reject(Error(r.error)):p.resolve(r)};
   worker.onerror=()=>{stopWorker();reset('Ошибка рабочего потока ZIP. Откройте архив снова.')};
  }
@@ -80,7 +80,7 @@ async function choose(item){
  $('preview').hidden=false;$('preview-name').textContent=item.name;$('preview-size').textContent=size(item.size);
  $('preview-status').textContent='Извлекаем выбранный файл…';
  try{
-  const {bytes,preview}=await ask('read',{index:item.index,name:item.name});
+  const {bytes,preview,engine}=await ask('read',{index:item.index,name:item.name});
   if(token!==generation||selected!==selection)return;
   const blob=new Blob([bytes],{type:'application/octet-stream'});prepared={blob,name:item.name};
   url=URL.createObjectURL(blob);const download=$('download');download.href=url;download.download=item.name;download.hidden=false;
@@ -88,7 +88,7 @@ async function choose(item){
   if(typeof navigator.share==='function'&&typeof navigator.canShare==='function'){
    try{$('share').hidden=!navigator.canShare({files:[new File([blob],item.name,{type:blob.type})]})}catch{}
   }
-  $('preview-status').textContent='Готово · CRC32 проверена';note('Файл готов к скачиванию.');
+  $('preview-status').textContent='Готово · CRC32 проверена'+(engine==='blood'?' · Blood':'');note('Файл готов к скачиванию.');
   if(preview.kind==='text')$('preview-area').append(elt('pre','',preview.content));
   else if(preview.kind==='image'){
    const src=URL.createObjectURL(new Blob([bytes],{type:preview.mime}));imageURL=src;

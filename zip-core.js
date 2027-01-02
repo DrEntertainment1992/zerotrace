@@ -1,8 +1,8 @@
-import {Inflate,zipSync} from './vendor/fflate/fflate.mjs';
+import {Inflate,zipSync,Zip,ZipPassThrough,deflateSync} from './vendor/fflate/fflate.mjs';
 const MiB=1024**2, decoder=new TextDecoder('utf-8',{fatal:true});
 export const ZIP_LIMIT=60*MiB, ZIP_ENTRIES=300;
 const crcTable=Uint32Array.from({length:256},(_,i)=>{let c=i;for(let j=0;j<8;j++)c=c&1?0xedb88320^(c>>>1):c>>>1;return c>>>0});
-export function crc32(bytes){let c=0xffffffff;for(const x of bytes)c=crcTable[(c^x)&255]^(c>>>8);return (c^0xffffffff)>>>0}
+export function crc32(bytes){let c=0xffffffff;for(let i=0;i<bytes.length;i++)c=crcTable[(c^bytes[i])&255]^(c>>>8);return (c^0xffffffff)>>>0}
 function fail(s){throw Error('ZIP: '+s)}
 function nameOf(bytes,flags){
  let name;
@@ -11,7 +11,7 @@ function nameOf(bytes,flags){
  if(!name||name.length>240||/[\\:\x00-\x1f\x7f]/.test(name)||name.startsWith('/')||name.split('/').some((x,i,a)=>x==='..'||x==='.'||(!x&&i!==a.length-1)))fail('небезопасный путь');
  return name;
 }
-export function openZip(bytes,{limit=ZIP_LIMIT,maxEntries=ZIP_ENTRIES}={}){
+export function openZip(bytes,{limit=ZIP_LIMIT,maxEntries=ZIP_ENTRIES,codec=null}={}){
  const b=bytes instanceof Uint8Array?bytes:new Uint8Array(bytes),d=new DataView(b.buffer,b.byteOffset,b.byteLength);
  const u16=p=>d.getUint16(p,true),u32=p=>d.getUint32(p,true);
  let e=-1;for(let p=b.length-22;p>=Math.max(0,b.length-65557);p--)if(u32(p)===0x06054b50&&p+22+u16(p+20)===b.length){e=p;break}
@@ -41,11 +41,14 @@ export function openZip(bytes,{limit=ZIP_LIMIT,maxEntries=ZIP_ENTRIES}={}){
   let data;
   if(r.method===0)data=b.slice(r.start,r.start+r.compressed);
   else{
-   data=new Uint8Array(r.size);let used=0,ended=false;
-   const inflate=new Inflate((chunk,final)=>{if(used+chunk.length>r.size)fail('размер после распаковки не совпадает');data.set(chunk,used);used+=chunk.length;ended=final});
-   if(!r.compressed)fail('пустой поток DEFLATE');
-   for(let p=0;p<r.compressed;p+=4096){const end=Math.min(p+4096,r.compressed);inflate.push(b.subarray(r.start+p,r.start+end),end===r.compressed)}
-   if(!ended||used!==r.size)fail('неполный поток DEFLATE');
+   const compressed=b.subarray(r.start,r.start+r.compressed);
+   // Native decoder is bounded by the validated central-directory size.
+   // CRC and length are always validated in JS, including native results.
+   if(codec)try{
+    const candidate=codec.decompress(compressed,r.size);
+    if(candidate instanceof Uint8Array&&candidate.length===r.size&&crc32(candidate)===r.crc){codec.onNative?.('inflate');return candidate;}
+   }catch{}
+   if(!data)data=inflateBounded(compressed,r.size);
   }
   if(crc32(data)!==r.crc)fail('контрольная сумма CRC32 не совпадает');
   return data;
@@ -60,9 +63,44 @@ export function unpackZip(bytes,options){
  }
  return out;
 }
-export function packZip(files){
+function inflateBounded(compressed,size){
+ const data=new Uint8Array(size);let used=0,ended=false;
+ const inflate=new Inflate((chunk,final)=>{if(used+chunk.length>size)fail('размер после распаковки не совпадает');data.set(chunk,used);used+=chunk.length;ended=final});
+ if(!compressed.length)fail('пустой поток DEFLATE');
+ for(let p=0;p<compressed.length;p+=4096){const end=Math.min(p+4096,compressed.length);inflate.push(compressed.subarray(p,end),end===compressed.length)}
+ if(!ended||used!==size)fail('неполный поток DEFLATE');
+ return data;
+}
+export function packZip(files,codec=null){
  if(!files.length||files.length>ZIP_ENTRIES)fail('нет файлов или слишком много файлов');
  const obj=Object.create(null);let total=0;
  for(const f of files){const name=nameOf(new TextEncoder().encode(f.name),2048);if(name.endsWith('/')||Object.hasOwn(obj,name))fail('одинаковые имена файлов');total+=f.bytes.length;if(total>ZIP_LIMIT)fail('суммарный размер больше 60 МБ');obj[name]=f.bytes}
- return zipSync(obj,{level:3});
+ if(!codec)return zipSync(obj,{level:3});
+ // Reuse the existing ZIP writer, including CRC and data descriptors. For
+ // each member, verify Blood's compressed bytes independently before use.
+ const chunks=[];let totalBytes=0,finished=false;
+ const zip=new Zip((error,chunk,final)=>{if(error)throw error;chunks.push(chunk);totalBytes+=chunk.length;finished=final;});
+ for(const [name,bytes] of Object.entries(obj)){
+  let raw=null,native=false;
+  try{
+   const candidate=codec.compress(bytes);
+   if(candidate instanceof Uint8Array&&candidate.length){
+    const checked=inflateBounded(candidate,bytes.length);
+    let equal=true;for(let i=0;i<checked.length;i++)if(checked[i]!==bytes[i]){equal=false;break;}
+    if(equal){raw=candidate;native=true;}
+   }
+  }catch{}
+  if(!raw)raw=deflateSync(bytes,{level:3});
+  const file=new ZipPassThrough(name);
+  // Already compressed images/media often get larger in DEFLATE.
+  if(raw.length<bytes.length){
+   file.compression=8;file.flag=0;file.process=(_chunk,final)=>file.ondata(null,raw,final);
+   if(native)codec.onNative?.('deflate');
+  }
+  file.mtime=new Date(1980,0,1);
+  zip.add(file);file.push(bytes,true);
+ }
+ zip.end();if(!finished)fail('архив не завершён');
+ const output=new Uint8Array(totalBytes);let p=0;for(const c of chunks){output.set(c,p);p+=c.length;}
+ return output;
 }

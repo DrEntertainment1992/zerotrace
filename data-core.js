@@ -1,4 +1,4 @@
-import {unpackZip,packZip} from './zip-core.js';
+import {unpackZip,packZip} from './zip-core.js?v=0188';
 const MiB=1024**2, MAX_CELLS=250000, MAX_ROWS=50000, MAX_COLS=512, MAX_TEXT=8*MiB;
 const decode=b=>{if(b.length>MAX_TEXT)throw Error('Текстовая таблица больше 8 МБ');try{return new TextDecoder('utf-8',{fatal:true}).decode(b)}catch{throw Error('Поддерживается UTF-8 / UTF-8 BOM')}};
 const encode=s=>new TextEncoder().encode(s);
@@ -65,10 +65,10 @@ async function writeXlsx(rows){
 }
 const mime={CSV:'text/csv;charset=utf-8',TSV:'text/tab-separated-values;charset=utf-8',JSON:'application/json',XLSX:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',ZIP:'application/zip'};
 const safeName=s=>s.replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_').slice(0,100)||'file';
-export async function convertData({input,type,target,name,remaining=100*MiB}){
+export async function convertData({input,type,target,name,remaining=100*MiB,zipCodec=null}){
  const b=new Uint8Array(input),base=safeName(name.replace(/\.[^.]+$/,''));
  if(type==='ZIP'&&target==='Извлечь'){
-  const files=unpackZip(b,{limit:Math.min(remaining,60*MiB),maxEntries:100});let seen=new Set();if(!files.length)throw Error('ZIP не содержит файлов');
+  const files=unpackZip(b,{limit:Math.min(remaining,60*MiB),maxEntries:100,codec:zipCodec});let seen=new Set();if(!files.length)throw Error('ZIP не содержит файлов');
   return files.map((f,i)=>{let n=safeName(f.name.split('/').pop());if(seen.has(n.toLowerCase()))n=(i+1)+'-'+n;while(seen.has(n.toLowerCase()))n='_'+n;seen.add(n.toLowerCase());return {name:n,bytes:f.bytes,mime:'application/octet-stream',metadata:{kind:'archive',note:'Путь в ZIP: '+f.name+' · CRC32 проверен'}}});
  }
  let sheets;
@@ -86,4 +86,4 @@ export async function convertData({input,type,target,name,remaining=100*MiB}){
  }
  return output;
 }
-export function packData(files,remaining=100*MiB){const bytes=packZip(files.map(f=>({name:f.name,bytes:new Uint8Array(f.input)})));if(bytes.length>remaining)throw Error('Архив превышает лимит результатов');return [{name:'zerotrace.zip',bytes,mime:mime.ZIP,metadata:{kind:'archive',note:files.length+' файлов, исходные байты без изменения'}}]}
+export function packData(files,remaining=100*MiB,zipCodec=null){const bytes=packZip(files.map(f=>({name:f.name,bytes:new Uint8Array(f.input)})),zipCodec);if(bytes.length>remaining)throw Error('Архив превышает лимит результатов');return [{name:'zerotrace.zip',bytes,mime:mime.ZIP,metadata:{kind:'archive',note:files.length+' файлов, исходные байты без изменения'}}]}

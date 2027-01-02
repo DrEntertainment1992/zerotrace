@@ -1,0 +1,32 @@
+namespace zip_lab
+
+@export("zip_deflate")
+pub fn zip_deflate(input: [u8], mut out: [u8]) -> i32 {
+    if input.len > 8_388_608u64 || out.len > 8_454_144u64 { return -2 }
+    let encoded = std.compress.deflate.deflate_level(input, 3u8)
+    if encoded.len() > out.len { return -3 }
+    let _ = std.slice.copy_bytes(mut out[0..encoded.len()], encoded.view_of())
+    encoded.len().to_i32()
+}
+
+priv fn checked_inflate(input: [u8], expected: u64) -> Vec<u8> fails { std.compress.deflate.Error } {
+    let opts = std.compress.deflate.Options { max_out: expected, max_blocks: 262_144u64, size_hint: expected }
+    let decoded = std.compress.deflate.inflate_consumed(input, opts, 32_768u64)?
+    if decoded.consumed != input.len || decoded.bytes.len() != expected { fail .Malformed }
+    move decoded.bytes
+}
+
+@export("zip_inflate")
+pub fn zip_inflate(input: [u8], mut out: [u8]) -> i32 {
+    if input.len > 8_454_144u64 || out.len > 8_388_608u64 { return -2 }
+    let result: Result<Vec<u8>, std.compress.deflate.Error> = try {
+        .Ok(checked_inflate(input, out.len)?)
+    } catch { e => .Err(e) }
+    match move result {
+        .Ok(decoded) => {
+            let _ = std.slice.copy_bytes(mut out[0..decoded.len()], decoded.view_of())
+            decoded.len().to_i32()
+        },
+        .Err(_) => -1,
+    }
+}

@@ -1,0 +1,5 @@
+Package {
+ name: "zip_lab"
+ caps: []
+ ffi: Ffi { symbols: ["zip_deflate", "zip_inflate"] }
+}
