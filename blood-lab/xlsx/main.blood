@@ -1,0 +1,102 @@
+namespace xlsxlab
+
+priv fn read32(b:[u8],p:u64) -> u64 {
+    b[p].to_u64()|(b[p+1u64].to_u64()<<8u64)|(b[p+2u64].to_u64()<<16u64)|(b[p+3u64].to_u64()<<24u64)
+}
+priv fn decimal(mut out:Vec<u8>,n:u64) {
+    let digits=[0u8;20];let k=0u64;let v=n
+    while true {digits[k]=(v%10u64).to_u8()+48u8;k+=1u64;v/=10u64;if v==0u64 {break}}
+    while k>0u64 {k-=1u64;out.push(digits[k])}
+}
+priv fn cell_ref(mut out:Vec<u8>,col:u64,row:u64) {
+    let letters=[0u8;4];let k=0u64;let v=col
+    while v>0u64 {v-=1u64;letters[k]=(v%26u64).to_u8()+65u8;v/=26u64;k+=1u64}
+    while k>0u64 {k-=1u64;out.push(letters[k])}
+    decimal(mut out,row)
+}
+priv fn write_xml_text(mut out:Vec<u8>,s:[u8]) -> bool {
+    let start=0u64
+    for i in 0u64..s.len {
+        let c=s[i]
+        if c<32u8&&c!=9u8&&c!=10u8&&c!=13u8 {return false}
+        if c==38u8||c==60u8||c==62u8||c==13u8 {
+            if i>start {out.push_bytes(s[start..i])}
+            match c {38u8=>out.push_bytes(b"&amp;"),60u8=>out.push_bytes(b"&lt;"),62u8=>out.push_bytes(b"&gt;"),_=>out.push_bytes(b"&#13;")}
+            start=i+1u64
+        }
+    }
+    if start<s.len {out.push_bytes(s[start..s.len])}
+    true
+}
+priv fn worksheet(input:[u8]) -> Option<Vec<u8>> {
+    if input.len<8u64||input.len>10_485_760u64 {return .None}
+    let rows=read32(input,0u64);let cols=read32(input,4u64)
+    if rows==0u64||cols==0u64||rows>50_000u64||cols>512u64||rows*cols>250_000u64 {return .None}
+    let xml:Vec<u8>=Vec.with_capacity_u8(input.len+rows*20u64+4096u64)
+    xml.push_bytes(b"<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><dimension ref=\"A1")
+    if rows>1u64||cols>1u64 {xml.push(58u8);cell_ref(mut xml,cols,rows)}
+    xml.push_bytes(b"\"/><sheetData>")
+    let p=8u64
+    for r in 1u64..rows+1u64 {
+        if p+4u64>input.len {return .None}
+        let n=read32(input,p);p+=4u64;if n>cols {return .None}
+        xml.push_bytes(b"<row r=\"");decimal(mut xml,r);xml.push_bytes(b"\">")
+        for c in 1u64..n+1u64 {
+            if p+5u64>input.len {return .None}
+            let kind=input[p];let len=read32(input,p+1u64);p+=5u64
+            if len>input.len-p||kind>3u8 {return .None}
+            let v=input[p..p+len];p+=len
+            if kind==0u8 {if len!=0u64 {return .None};continue}
+            xml.push_bytes(b"<c r=\"");cell_ref(mut xml,c,r)
+            if kind==1u8 {
+                xml.push_bytes(b"\" t=\"inlineStr\"><is><t xml:space=\"preserve\">")
+                if !write_xml_text(mut xml,v) {return .None}
+                xml.push_bytes(b"</t></is></c>")
+            }else{
+                if kind==3u8 {
+                    if len!=1u64||(v[0]!=48u8&&v[0]!=49u8) {return .None}
+                    xml.push_bytes(b"\" t=\"b\"><v>")
+                }else{
+                    if len==0u64||len>32u64 {return .None}
+                    for a in v {if (a<48u8||a>57u8)&&a!=43u8&&a!=45u8&&a!=46u8&&a!=101u8&&a!=69u8 {return .None}}
+                    xml.push_bytes(b"\" t=\"n\"><v>")
+                }
+                xml.push_bytes(v);xml.push_bytes(b"</v></c>")
+            }
+            if xml.len()>24_000_000u64 {return .None}
+        }
+        xml.push_bytes(b"</row>")
+    }
+    if p!=input.len {return .None}
+    xml.push_bytes(b"</sheetData></worksheet>")
+    .Some(move xml)
+}
+priv fn xlsx(xml:[u8]) -> Vec<u8> fails { zip.Error } {
+    let archive=zip.Archive.new()
+    archive.put("[Content_Types].xml",b"<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/><Override PartName=\"/xl/worksheets/sheet1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/></Types>",.Deflated)?
+    archive.put("_rels/.rels",b"<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"xl/workbook.xml\"/></Relationships>",.Deflated)?
+    archive.put("xl/workbook.xml",b"<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><sheets><sheet name=\"Sheet1\" sheetId=\"1\" r:id=\"rId1\"/></sheets></workbook>",.Deflated)?
+    archive.put("xl/_rels/workbook.xml.rels",b"<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet1.xml\"/></Relationships>",.Deflated)?
+    archive.put("xl/worksheets/sheet1.xml",xml,.Deflated)?
+    zip.Archive.to_bytes(archive)
+}
+@export("rows_to_xlsx")
+pub fn rows_to_xlsx(input:[u8],mut out:[u8]) -> i32 {
+    if out.len<256u64||out.len>26_214_400u64 {return -2}
+    let a=worksheet(input)
+    match move a {
+        .None=>-1,
+        .Some(xml)=>{
+            let result:Result<Vec<u8>,zip.Error>=try {.Ok(xlsx(xml.view_of())?)}catch{e=>.Err(e)}
+            match move result {
+                .Err(_)=>-1,
+                .Ok(bytes)=>{
+                    if bytes.len()>out.len {return -3}
+                    let n=bytes.len().to_i32()
+                    let _=std.slice.copy_bytes(mut out[0..bytes.len()],bytes.view_of())
+                    n
+                },
+            }
+        },
+    }
+}

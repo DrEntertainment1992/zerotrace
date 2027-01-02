@@ -1,0 +1,6 @@
+Package {
+ name: "xlsxlab"
+ caps: []
+ deps: [Dep { name: "zip", source: .Path { path: "../src/pkg/zip" } }]
+ ffi: Ffi { symbols: ["rows_to_xlsx"] }
+}
