@@ -1,6 +1,6 @@
 Package {
  name: "xlsxlab"
  caps: []
- deps: [Dep { name: "zip", source: .Path { path: "../src/pkg/zip" } }]
- ffi: Ffi { symbols: ["rows_to_xlsx"] }
+ deps: [Dep { name: "zip", source: .Path { path: "../src/pkg/zip" } }, Dep { name: "xml", source: .Path { path: "../src/pkg/xml" } }]
+ ffi: Ffi { symbols: ["rows_to_xlsx", "xlsx_to_rows"] }
 }

@@ -100,3 +100,106 @@ pub fn rows_to_xlsx(input:[u8],mut out:[u8]) -> i32 {
         },
     }
 }
+
+// The first reader targets the deliberately restricted canonical workbook
+// shape emitted by the writer above. Independent JS checks all four OPC
+// parts and the complete sheet XML against the returned typed cells.
+priv fn at(b:[u8],p:u64,s:[u8]) -> bool {
+    if p>b.len||s.len>b.len-p {return false}
+    for i in 0u64..s.len {if b[p+i]!=s[i] {return false}}
+    true
+}
+priv fn take(b:[u8],mut p:u64,s:[u8]) -> bool {
+    if !at(b,p,s) {return false}
+    p+=s.len
+    true
+}
+priv fn positive(b:[u8],mut p:u64,max:u64) -> u64 {
+    let v=0u64;let start=p
+    while p<b.len&&b[p]>=48u8&&b[p]<=57u8 {
+        if p==start&&b[p]==48u8 {return 0u64}
+        v=v*10u64+(b[p]-48u8).to_u64();p+=1u64
+        if v>max {return 0u64}
+    }
+    v
+}
+priv fn ref_parts(b:[u8],mut p:u64) -> (u64,u64) {
+    let c=0u64
+    while p<b.len&&b[p]>=65u8&&b[p]<=90u8 {
+        c=c*26u64+(b[p]-64u8).to_u64();p+=1u64
+        if c>512u64 {return (0u64,0u64)}
+    }
+    let r=positive(b,mut p,50_000u64)
+    (c,r)
+}
+priv fn put32(mut out:Vec<u8>,n:u64) {
+    out.push((n&255u64).to_u8());out.push(((n>>8u64)&255u64).to_u8());out.push(((n>>16u64)&255u64).to_u8());out.push(((n>>24u64)&255u64).to_u8())
+}
+priv fn null_cell(mut out:Vec<u8>) {out.push_bytes(b"\x00\x00\x00\x00\x00")}
+priv fn put_cell(mut out:Vec<u8>,kind:u8,v:[u8]) {
+    out.push(kind);put32(mut out,v.len);out.push_bytes(v)
+}
+priv fn parse_worksheet(b:[u8],cap:u64) -> Option<Vec<u8>> {
+    let p=0u64
+    if !take(b,mut p,b"<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><dimension ref=\"A1") {return .None}
+    let rows=1u64;let cols=1u64
+    if take(b,mut p,b":") {let (c,r)=ref_parts(b,mut p);cols=c;rows=r}
+    if rows==0u64||cols==0u64||rows>50_000u64||cols>512u64||rows*cols>250_000u64||!take(b,mut p,b"\"/><sheetData>") {return .None}
+    let out:Vec<u8>=Vec.with_capacity_u8(if b.len<cap {b.len}else{cap})
+    put32(mut out,rows);put32(mut out,cols)
+    let decoded=std.bytes.Bytes.new()
+    for r in 1u64..rows+1u64 {
+        if !take(b,mut p,b"<row r=\"")||positive(b,mut p,50_000u64)!=r||!take(b,mut p,b"\">") {return .None}
+        put32(mut out,cols)
+        let prev=0u64
+        while at(b,p,b"<c r=\"") {
+            p+=6u64
+            let (c,rr)=ref_parts(b,mut p)
+            if rr!=r||c<=prev||c>cols||!take(b,mut p,b"\" t=\"") {return .None}
+            while prev+1u64<c {null_cell(mut out);prev+=1u64}
+            let kind=if take(b,mut p,b"inlineStr\"><is><t xml:space=\"preserve\">") {1u8}else if take(b,mut p,b"n\"><v>") {2u8}else if take(b,mut p,b"b\"><v>") {3u8}else{return .None}
+            let end=std.bytes.find_byte(b,p,b.len,60u8)
+            if end==b.len {return .None}
+            let value=b[p..end];p=end
+            if kind==1u8 {
+                decoded.clear()
+                xml.decode_into(value,mut decoded)
+                put_cell(mut out,kind,decoded.view_of())
+                if !take(b,mut p,b"</t></is></c>") {return .None}
+            }else{
+                if value.len==0u64||value.len>32u64||!take(b,mut p,b"</v></c>") {return .None}
+                put_cell(mut out,kind,value)
+            }
+            prev=c;if out.len()>cap {return .None}
+        }
+        while prev<cols {null_cell(mut out);prev+=1u64}
+        if out.len()>cap||!take(b,mut p,b"</row>") {return .None}
+    }
+    if !take(b,mut p,b"</sheetData></worksheet>")||p!=b.len {return .None}
+    .Some(move out)
+}
+priv fn read_sheet(input:[u8]) -> Vec<u8> fails { zip.Error } {
+    let opts=zip.Options {max_entries:5u64,max_archive_bytes:8_388_608u64,max_entry_bytes:24_000_001u64,max_inflated_bytes:25_165_824u64,max_inflate_bytes:24_000_001u64}
+    let a=zip.Archive.from_bytes_with(input,opts)?
+    zip.Archive.bytes(a,"xl/worksheets/sheet1.xml",opts)?
+}
+@export("xlsx_to_rows")
+pub fn xlsx_to_rows(input:[u8],mut out:[u8]) -> i32 {
+    if input.len<256u64||input.len>8_388_608u64||out.len<8u64||out.len>15_728_640u64 {return -2}
+    let r:Result<Vec<u8>,zip.Error>=try {.Ok(read_sheet(input)?)}catch{e=>.Err(e)}
+    match move r {
+        .Err(_)=>-1,
+        .Ok(sheet)=>{
+            let v=parse_worksheet(sheet.view_of(),out.len)
+            match move v {
+                .None=>-1,
+                .Some(frame)=>{
+                    if frame.len()>out.len {return -3}
+                    let n=frame.len().to_i32()
+                    let _=std.slice.copy_bytes(mut out[0..frame.len()],frame.view_of())
+                    n
+                },
+            }
+        },
+    }
+}

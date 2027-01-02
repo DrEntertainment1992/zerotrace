@@ -60,7 +60,7 @@ test('actual data-worker entrypoint loads, handles native tables and existing ZI
  try{
   globalThis.fetch=async url=>new Response(await fs.readFile(new URL(url)),{status:200});
   globalThis.self={postMessage(value){result=value}};
-  await import('../data-worker.js?v=0209');
+  await import('../data-worker.js?v=0210');
   const input=encode('name;code\r\n'+('строка;000123\r\n'.repeat(2200)));
   await self.onmessage({data:{input:input.buffer,type:'CSV',target:'JSON',name:'test.csv'}});
   assert.equal(result.results[0].metadata.engine,'blood-csv');assert.equal(result.results[0].metadata.rows,2201);

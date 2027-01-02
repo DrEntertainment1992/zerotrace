@@ -4,7 +4,7 @@
 export function canTryBlood(file,type,target,options={},policy={}){
  return options.disableBlood!==true&&((['JPEG','PNG','BMP','TIFF','GIF','WebP','ICO'].includes(type)&&target==='PDF'&&(!options.quality||Math.abs(Number(options.quality)-.9)<1e-8||Number(options.quality)===1))||(type==='ICO'&&(target==='PNG'||target==='TIFF'||target==='JPEG'||target==='WebP'&&Number(options.quality)===1))||(['PNG','JPEG','GIF','BMP','TIFF','WebP'].includes(type)&&target==='ICO'&&[32,64,128,256].includes(Number(options.icon)||256))||(type==='JPEG'&&(target==='PNG'||target==='TIFF'))||(type==='PNG'&&(target==='JPEG'||target==='TIFF'))||(['TIFF','BMP','GIF','WebP'].includes(type)&&target==='PNG')||(['TIFF','BMP','GIF','WebP'].includes(type)&&target==='JPEG')||(['BMP','GIF','WebP'].includes(type)&&target==='TIFF')||(['PNG','JPEG','GIF','BMP','TIFF'].includes(type)&&target==='WebP'&&Number(options.quality)===1))&&file.size>0&&file.size<=(['TIFF','BMP'].includes(type)?24:8)*1048576&&!options.resize&&(target==='PDF'||target==='ICO'||target==='WebP'&&Number(options.quality)===1||target==='TIFF'||target==='PNG'&&['TIFF','BMP','GIF','WebP','ICO'].includes(type)||!options.quality||Math.abs(Number(options.quality)-.9)<1e-8)&&!options.pdfIcc&&!options.dpiOverride&&policy.maxPixels>=4000000;
 }
-export async function tryBloodFile(file,type,target,options,policy,signal,progress=()=>{},workerFactory=()=>new Worker(new URL('./blood-jpeg-worker.mjs?v=0209',import.meta.url),{type:'module'}),timeout=15000){
+export async function tryBloodFile(file,type,target,options,policy,signal,progress=()=>{},workerFactory=()=>new Worker(new URL('./blood-jpeg-worker.mjs?v=0210',import.meta.url),{type:'module'}),timeout=15000){
  if(signal?.aborted)throw new DOMException('Отменено','AbortError');
  if(!canTryBlood(file,type,target,options,policy))return null;
  return new Promise((ok,fail)=>{
@@ -25,7 +25,7 @@ export async function tryBloodFile(file,type,target,options,policy,signal,progre
 // Reuse one verified WASM instance over a sequential batch. Never reuse
 // a worker after timeout, a codec failure, or cancellation; the input File
 // belongs to the caller. No parallel work is sent to the same worker.
-export function createBloodBatch(workerFactory=()=>new Worker(new URL('./blood-jpeg-worker.mjs?v=0209',import.meta.url),{type:'module'}),timeout=15000){
+export function createBloodBatch(workerFactory=()=>new Worker(new URL('./blood-jpeg-worker.mjs?v=0210',import.meta.url),{type:'module'}),timeout=15000){
  let worker=null,active=null,closed=false,route=null;
  const drop=()=>{try{worker?.terminate()}catch{}worker=null;route=null;};
  const close=()=>{closed=true;if(active)active();else drop();};
