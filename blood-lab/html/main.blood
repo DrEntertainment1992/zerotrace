@@ -1,0 +1,210 @@
+namespace htmllab
+
+priv fn eq(a:[u8],b:[u8]) -> bool {
+    if a.len!=b.len {return false}
+    for i in 0u64..a.len {let c=a[i];if (if c>=65u8&&c<=90u8 {c+32u8}else{c})!=b[i] {return false}}
+    true
+}
+priv fn tag_id(name:[u8]) -> u8 {
+    if eq(name,b"p") {return 1u8}
+    if eq(name,b"h1") {return 2u8}
+    if eq(name,b"h2") {return 3u8}
+    if eq(name,b"h3") {return 4u8}
+    if eq(name,b"h4") {return 5u8}
+    if eq(name,b"h5") {return 6u8}
+    if eq(name,b"h6") {return 7u8}
+    if eq(name,b"li") {return 8u8}
+    if eq(name,b"pre") {return 9u8}
+    if eq(name,b"blockquote") {return 10u8}
+    if eq(name,b"dt") {return 11u8}
+    if eq(name,b"dd") {return 12u8}
+    if eq(name,b"div") {return 20u8}
+    if eq(name,b"section") {return 21u8}
+    if eq(name,b"article") {return 22u8}
+    if eq(name,b"main") {return 23u8}
+    if eq(name,b"aside") {return 24u8}
+    if eq(name,b"header") {return 25u8}
+    if eq(name,b"footer") {return 26u8}
+    if eq(name,b"address") {return 27u8}
+    if eq(name,b"figure") {return 28u8}
+    if eq(name,b"figcaption") {return 29u8}
+    if eq(name,b"ul") {return 30u8}
+    if eq(name,b"ol") {return 31u8}
+    if eq(name,b"dl") {return 32u8}
+    if eq(name,b"table") {return 40u8}
+    if eq(name,b"thead") {return 41u8}
+    if eq(name,b"tbody") {return 42u8}
+    if eq(name,b"tfoot") {return 43u8}
+    if eq(name,b"tr") {return 44u8}
+    if eq(name,b"td") {return 45u8}
+    if eq(name,b"th") {return 46u8}
+    if eq(name,b"span") {return 60u8}
+    if eq(name,b"a") {return 61u8}
+    if eq(name,b"strong") {return 62u8}
+    if eq(name,b"b") {return 63u8}
+    if eq(name,b"i") {return 64u8}
+    if eq(name,b"em") {return 65u8}
+    if eq(name,b"u") {return 66u8}
+    if eq(name,b"s") {return 67u8}
+    if eq(name,b"small") {return 68u8}
+    if eq(name,b"code") {return 69u8}
+    if eq(name,b"mark") {return 70u8}
+    if eq(name,b"sub") {return 71u8}
+    if eq(name,b"sup") {return 72u8}
+    if eq(name,b"kbd") {return 73u8}
+    if eq(name,b"samp") {return 74u8}
+    if eq(name,b"var") {return 75u8}
+    if eq(name,b"abbr") {return 76u8}
+    if eq(name,b"cite") {return 77u8}
+    if eq(name,b"del") {return 78u8}
+    if eq(name,b"ins") {return 79u8}
+    if eq(name,b"br") {return 80u8}
+    if eq(name,b"hr") {return 81u8}
+    if eq(name,b"head") {return 82u8}
+    if eq(name,b"html") {return 83u8}
+    if eq(name,b"body") {return 84u8}
+    if eq(name,b"img") {return 85u8}
+    if eq(name,b"meta") {return 86u8}
+    if eq(name,b"link") {return 87u8}
+    if eq(name,b"input") {return 88u8}
+    0u8
+}
+priv fn space(c:u8) -> bool {c==32u8||c==9u8||c==10u8||c==13u8||c==12u8}
+priv fn blank(data:[u8]) -> bool {for c in data {if !space(c) {return false}};true}
+priv fn push_text(mut buf:Vec<u8>,value:[u8],mut decoded:std.bytes.Bytes) -> bool {
+    // Normalize source CR/CRLF before decoding entities, just as HTML tokenizer does.
+    let norm:Vec<u8>=[]
+    let selected=value
+    if std.bytes.find_byte(value,0u64,value.len,13u8)!=value.len {
+        let i=0u64
+        while i<value.len {if value[i]==13u8 {norm.push(10u8);if i+1u64<value.len&&value[i+1u64]==10u8 {i+=1u64}}else{norm.push(value[i])};i+=1u64}
+        selected=norm.view_of()
+    }
+    if std.bytes.find_byte(selected,0u64,selected.len,0u8)!=selected.len {return false}
+    if std.bytes.find_byte(selected,0u64,selected.len,38u8)==selected.len {buf.push_bytes(selected);return true}
+    decoded.clear();xml.decode_into(selected,mut decoded);buf.push_bytes(decoded.view_of());true
+}
+priv fn clean(mut result:Vec<u8>,data:[u8]) {
+    // Match the existing horizontal-whitespace collapse / newline rules.
+    // Unicode whitespace outside this bounded subset is checked by JS.
+    result.clear()
+    let pending=false
+    let i=0u64
+    while i<data.len&&space(data[i]) {i+=1u64}
+    while i<data.len {
+        let c=data[i]
+        if c==32u8||c==9u8||c==12u8 {pending=true}
+        else if c==10u8 {pending=false;result.push(10u8)}
+        else {
+            if pending&&result.len()>0u64&&result[result.len()-1u64]!=10u8 {result.push(32u8)}
+            pending=false;result.push(c)
+        }
+        i+=1u64
+    }
+    while result.len()>0u64&&space(result[result.len()-1u64]) {let _=result.pop() ?? 0u8}
+}
+priv fn flush(mut out:Vec<u8>,mut buf:Vec<u8>,mut temp:Vec<u8>,kind:u8,mut count:u64) -> bool {
+    let v=buf.view_of()
+    if kind!=9u8 {clean(mut temp,v);v=temp.view_of()}
+    if v.len>0u64||kind==1u8 {
+        if count>0u64 {out.push(10u8)}
+        count+=1u64
+        if kind==8u8 {out.push_bytes(b"\xe2\x80\xa2 ")}
+        out.push_bytes(v)
+    }
+    buf.clear();count<=20_000u64
+}
+priv fn extract(input:[u8],cap:u64) -> Option<Vec<u8>> {
+    let out:Vec<u8>=Vec.with_capacity_u8(input.len)
+    let buf:Vec<u8>=[];let tmp:Vec<u8>=[];let decoded=std.bytes.Bytes.new()
+    let stack=[0u8;100];let depth=0u64;let leaf=0u8;let table=false;let row=false;let cell=false
+    let count=0u64;let rows=0u64;let cells=0u64;let table_started=false
+    let cursor=if input.len>=3u64&&input[0u64]==239u8&&input[1u64]==187u8&&input[2u64]==191u8 {3u64}else{0u64}
+    while cursor<input.len {
+        if input[cursor]!=60u8 {
+            let end=std.bytes.find_byte(input,cursor,input.len,60u8);let v=input[cursor..end]
+            if table&&!cell {if !blank(v) {return .None}}else if !push_text(mut buf,v,mut decoded) {return .None}
+            cursor=end
+        }else{
+            let start=cursor+1u64;if start>=input.len {return .None}
+            // Comments and doctype. The full parser independently verifies the same text.
+            if input[start]==33u8 {
+                if start+3u64<=input.len&&eq(input[start..start+3u64],b"!--") {
+                    let end=start+3u64
+                    while end+3u64<=input.len&&!eq(input[end..end+3u64],b"-->") {end+=1u64}
+                    if end+3u64>input.len {return .None};cursor=end+3u64;continue
+                }
+                let end=std.bytes.find_byte(input,start,input.len,62u8)
+                if end==input.len||!eq(input[start..end],b"!doctype html") {return .None};cursor=end+1u64;continue
+            }
+            let closing=input[start]==47u8
+            let a=if closing {start+1u64}else{start};let b=a
+            while b<input.len&&!space(input[b])&&input[b]!=47u8&&input[b]!=62u8 {b+=1u64}
+            if b==a||b==input.len {return .None}
+            let tag=tag_id(input[a..b]);if tag==0u8 {return .None}
+            let end=b
+            while end<input.len&&input[end]!=62u8 {
+                let c=input[end];if c==60u8 {return .None}
+                if c==34u8||c==39u8 {end=std.bytes.find_byte(input,end+1u64,input.len,c);if end==input.len {return .None}}
+                end+=1u64
+            }
+            if end==input.len {return .None};let empty=input[end-1u64]==47u8;cursor=end+1u64
+            if tag==82u8&&!closing {
+                if leaf!=0u8||table||empty {return .None}
+                // Ignore head only when a literal matching end tag can be found.
+                let i=cursor
+                while i+7u64<=input.len&&!eq(input[i..i+7u64],b"</head>") {i+=1u64}
+                if i+7u64>input.len {return .None};cursor=i+7u64;continue
+            }
+            let void_tag=tag==80u8||tag==81u8||tag>=85u8
+            if void_tag {
+                if closing {return .None}
+                if tag==80u8 {if table&&!cell {return .None};buf.push(10u8)}
+                else if tag==81u8 {if leaf!=0u8||table {return .None};if !flush(mut out,mut buf,mut tmp,0u8,mut count) {return .None}}
+                continue
+            }
+            if empty {return .None}
+            if !closing {
+                if depth>=100u64 {return .None};stack[depth]=tag;depth+=1u64
+                if tag>=1u8&&tag<=12u8 {
+                    if leaf!=0u8||table {return .None}
+                    if !flush(mut out,mut buf,mut tmp,0u8,mut count) {return .None};leaf=tag
+                }else if tag>=20u8&&tag<=32u8 {
+                    if leaf!=0u8||table {return .None}
+                    if !flush(mut out,mut buf,mut tmp,0u8,mut count) {return .None}
+                }else if tag==40u8 {
+                    if table||leaf!=0u8 {return .None}
+                    if !flush(mut out,mut buf,mut tmp,0u8,mut count) {return .None};table=true;rows=0u64;table_started=false
+                }else if tag>=41u8&&tag<=43u8 {if !table||row||cell {return .None}}
+                else if tag==44u8 {
+                    if !table||row||cell {return .None}
+                    if !table_started {if count>0u64 {out.push(10u8)};count+=1u64;table_started=true}
+                    else {out.push(10u8)};rows+=1u64;row=true;cells=0u64
+                }else if tag==45u8||tag==46u8 {
+                    if !row||cell {return .None};if cells>0u64 {out.push(9u8)};cells+=1u64;cell=true;buf.clear()
+                }else if tag>=60u8&&tag<=79u8 {if table&&!cell {return .None}}
+                else if tag==83u8||tag==84u8 {if table||leaf!=0u8 {return .None}}
+                else {return .None}
+            }else{
+                if depth==0u64||stack[depth-1u64]!=tag {return .None};depth-=1u64
+                if tag>=1u8&&tag<=12u8 {
+                    if leaf!=tag {return .None}
+                    if !flush(mut out,mut buf,mut tmp,leaf,mut count) {return .None};leaf=0u8
+                }else if tag>=20u8&&tag<=32u8 {if !flush(mut out,mut buf,mut tmp,0u8,mut count) {return .None}}
+                else if tag==45u8||tag==46u8 {if !cell {return .None};clean(mut tmp,buf.view_of());out.push_bytes(tmp.view_of());buf.clear();cell=false}
+                else if tag==44u8 {if cell||!row {return .None};row=false}
+                else if tag==40u8 {if row||cell||!table {return .None};table=false}
+            }
+        }
+        if out.len()>cap||buf.len()>cap||count>20_000u64||rows>50_000u64||cells>512u64 {return .None}
+    }
+    if depth!=0u64||table||row||cell||leaf!=0u8 {return .None}
+    if !flush(mut out,mut buf,mut tmp,0u8,mut count)||count==0u64||out.len()>cap {return .None}
+    .Some(move out)
+}
+@export("html_to_txt")
+pub fn html_to_txt(input:[u8],mut dest:[u8]) -> i32 {
+    if input.len==0u64||input.len>8_388_608u64||dest.len>8_500_000u64 {return -2}
+    let result=extract(input,dest.len)
+    match move result {.None=>-1,.Some(bytes)=>{let _=std.slice.copy_bytes(mut dest[0u64..bytes.len()],bytes.view_of());bytes.len().to_i32()}}
+}

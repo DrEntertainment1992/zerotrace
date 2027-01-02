@@ -1,4 +1,4 @@
-import {openZip} from './zip-core.js?v=0218';
+import {openZip} from './zip-core.js?v=0219';
 import {imageInfo,MiB,MAX_FILE} from './formats.js?v=007';
 
 export function browseZip(bytes,codec=null){

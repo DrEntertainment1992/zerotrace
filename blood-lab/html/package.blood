@@ -1,0 +1,6 @@
+Package {
+ name: "htmllab"
+ caps: []
+ deps: [Dep { name: "xml", source: .Path { path: "../src/pkg/xml" } }]
+ ffi: Ffi { symbols: ["html_to_txt"] }
+}

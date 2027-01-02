@@ -1,5 +1,5 @@
-import {verifyXLSX} from './blood-lab/xlsx/core.mjs?v=0218';
-import {unpackZip,packZip} from './zip-core.js?v=0218';
+import {verifyXLSX} from './blood-lab/xlsx/core.mjs?v=0219';
+import {unpackZip,packZip} from './zip-core.js?v=0219';
 const MiB=1024**2, MAX_CELLS=250000, MAX_ROWS=50000, MAX_COLS=512, MAX_TEXT=8*MiB;
 const decode=b=>{if(b.length>MAX_TEXT)throw Error('Текстовая таблица больше 8 МБ');try{return new TextDecoder('utf-8',{fatal:true}).decode(b)}catch{throw Error('Поддерживается UTF-8 / UTF-8 BOM')}};
 const encode=s=>new TextEncoder().encode(s);

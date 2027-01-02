@@ -1,5 +1,5 @@
 import {parse,SaxesParser} from './vendor/document-parsers/parsers.mjs';
-import {unpackZip,packZip} from './zip-core.js?v=0218';
+import {unpackZip,packZip} from './zip-core.js?v=0219';
 const MiB=1024**2, MAX_TEXT=8*MiB, MAX_BLOCKS=20000;
 const encoder=new TextEncoder(), enc=s=>encoder.encode(s);
 function text(bytes){if(bytes.length>MAX_TEXT)throw Error('Текст документа больше 8 МБ');try{return new TextDecoder('utf-8',{fatal:true}).decode(bytes)}catch{throw Error('Требуется UTF-8 / UTF-8 BOM')}}
@@ -86,13 +86,21 @@ export function makeDocx(blocks){
  'word/document.xml':head+'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'+body+'<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134"/></w:sectPr></w:body></w:document>'
  };return packZip(Object.entries(parts).map(([name,value])=>({name,bytes:enc(value)})));
 }
-export async function convertDocument({input,type,target,name,remaining=100*MiB,docxWriter=null}){
+export async function convertDocument({input,type,target,name,remaining=100*MiB,docxWriter=null,htmlReader=null}){
  const raw=new Uint8Array(input),base=(name.replace(/\.[^.]+$/,'')||'document').replace(/[\\/:*?"<>|\x00-\x1f]/g,'_').slice(0,100);
+ // The strict HTML subset is parsed natively and verified without building
+ // a second HTML tree. If either pass rejects it, keep the full HTML5 path.
+ let codec=null;
+ if(type==='HTML'&&target==='TXT'&&htmlReader)try{
+  codec=typeof htmlReader==='function'?await htmlReader():htmlReader;
+  if(codec){const bytes=codec.readFast(raw);if(bytes.length>remaining)throw Error('Результат превышает предел');
+   return [{name:base+'.txt',bytes,mime:'text/plain;charset=utf-8',metadata:{kind:'document',engine:'blood-html-fast',note:'Blood: HTML прочитан и проверен. Текст и базовая структура: абзацы, заголовки, таблицы. Изображения, точное оформление, ссылки и макросы не переносятся.'}}]}
+ }catch{}
  let doc;if(type==='DOCX')doc=parseDocx(raw);else if(type==='HTML')doc=parseHtml(raw);else if(type==='TXT'){doc={blocks:validate(text(raw).replaceAll('\r\n','\n').replaceAll('\r','\n').split('\n').map(s=>para(s))),ignored:0}}else throw Error('Неизвестный формат документа');
- const {blocks,ignored}=doc;let bytes,mime,native=false;
- if(target==='TXT'){bytes=enc(plainDoc(blocks));mime='text/plain;charset=utf-8'}else if(target==='HTML'){bytes=enc(htmlDoc(blocks));mime='text/html;charset=utf-8'}else if(target==='DOCX'){
+ const {blocks,ignored}=doc;let bytes,mime,native=false,htmlNative=false;
+ if(target==='TXT'){if(type==='HTML'&&htmlReader)try{if(codec){bytes=codec.read(raw,blocks);htmlNative=true}}catch{};if(!htmlNative)bytes=enc(plainDoc(blocks));mime='text/plain;charset=utf-8'}else if(target==='HTML'){bytes=enc(htmlDoc(blocks));mime='text/html;charset=utf-8'}else if(target==='DOCX'){
   if(docxWriter&&['TXT','HTML'].includes(type))try{const codec=typeof docxWriter==='function'?await docxWriter():docxWriter;if(codec){bytes=type==='TXT'?codec.writeText(raw,blocks):codec.writeBlocks(blocks);native=true}}catch{}
   if(!native)bytes=makeDocx(blocks);mime='application/vnd.openxmlformats-officedocument.wordprocessingml.document'}else throw Error('Неизвестный формат');
  if(bytes.length>remaining)throw Error('Результат превышает предел');
- return [{name:base+'.'+target.toLowerCase(),bytes,mime,metadata:{kind:'document',...(native?{engine:'blood-docx-write'}:{}),note:(native?'Blood: DOCX создан и проверен. ':'')+'Текст и базовая структура: абзацы, заголовки, таблицы. Изображения, точное оформление, ссылки и макросы не переносятся.'+(ignored?' Пропущены нетекстовые или дополнительные элементы: '+ignored+'.':'')}}];
+ return [{name:base+'.'+target.toLowerCase(),bytes,mime,metadata:{kind:'document',...(native?{engine:'blood-docx-write'}:htmlNative?{engine:'blood-html-read'}:{}),note:(native?'Blood: DOCX создан и проверен. ':htmlNative?'Blood: HTML прочитан и проверен. ':'')+'Текст и базовая структура: абзацы, заголовки, таблицы. Изображения, точное оформление, ссылки и макросы не переносятся.'+(ignored?' Пропущены нетекстовые или дополнительные элементы: '+ignored+'.':'')}}];
 }
