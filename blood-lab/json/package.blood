@@ -2,5 +2,5 @@ Package {
  name: "jsonlab"
  caps: []
  deps: []
- ffi: Ffi { symbols: ["json_to_frame", "json_to_delimited"] }
+ ffi: Ffi { symbols: ["json_to_frame", "json_to_delimited", "json_to_xlsx_frame"] }
 }

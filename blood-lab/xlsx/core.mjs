@@ -1,8 +1,34 @@
-import {externalPackage,verifyExternal} from './external.mjs?v=0221';
-import {unpackZip,openZip} from '../../zip-core.js?v=0221';
+import {externalPackage,verifyExternal} from './external.mjs?v=0222';
+import {unpackZip,openZip} from '../../zip-core.js?v=0222';
 const MiB=1048576,MAX=10*MiB,fail=s=>{throw Error('Blood XLSX: '+s)};
 export const XLSX_HASH='a22b0d30848ac57491e16e0bdada1fdf62885c34f5cb38673566d61775d274df';
 const parts=['[Content_Types].xml','_rels/.rels','xl/workbook.xml','xl/_rels/workbook.xml.rels','xl/worksheets/sheet1.xml'];
+function checkXlsxRows(rows){
+ const n=rows.length,m=rows.reduce((max,r)=>Math.max(max,r.length),0);
+ if(!n||!m||n>50000||m>512||n*m>250000)fail('размер');
+ for(const row of rows)for(const v of row){
+  if(v===null||typeof v==='boolean')continue;
+  if(typeof v==='number'&&Number.isFinite(v)&&(!Number.isInteger(v)||Number.isSafeInteger(v)))continue;
+  if(typeof v!=='string'||v.length>32767||/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/u.test(v)||/_x[0-9a-f]{4}_/iu.test(v)||/[\ud800-\udfff]/u.test(v))fail('специальный XML-текст или тип');
+ }
+}
+// Cheap early mismatch check (not the final workbook verification). This
+// makes record header ordering or noncanonical first-row numbers fall back
+// before running a costly ZIP compression of a doomed candidate.
+function checkFrameFirstRow(input,rows){
+ if(!(input instanceof Uint8Array)||input.length<12)fail('кадр');
+ const d=new DataView(input.buffer,input.byteOffset,input.byteLength);
+ const n=rows.length,m=rows.reduce((max,r)=>Math.max(max,r.length),0);
+ if(d.getUint32(0,true)!==n||d.getUint32(4,true)!==m||d.getUint32(8,true)!==rows[0].length)fail('размер кадра');
+ const dec=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});let p=12;
+ for(const v of rows[0]){
+  if(p+5>input.length)fail('границы кадра');const kind=input[p],len=d.getUint32(p+1,true);p+=5;
+  if(len>input.length-p)fail('границы кадра');const text=dec.decode(input.subarray(p,p+len));p+=len;
+  const k=v===null?0:typeof v==='string'?1:typeof v==='number'?2:3;
+  const expected=v===null?'':typeof v==='boolean'?(v?'1':'0'):String(v);
+  if(kind!==k||text!==expected)fail('первая строка кадра');
+ }
+}
 export function frameXlsx(rows){
  const n=rows.length,m=rows.reduce((max,r)=>Math.max(max,r.length),0);
  if(!n||!m||n>50000||m>512||n*m>250000)fail('размер');
@@ -50,6 +76,18 @@ export async function makeBloodXLSX(bytes){
  const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),v=>v.toString(16).padStart(2,'0')).join('');if(hash!==XLSX_HASH)fail('контрольная сумма');
  const mod=await WebAssembly.compile(bytes);if(WebAssembly.Module.imports(mod).length)fail('импорты');
  const {exports:e}=await WebAssembly.instantiate(mod);e.__wasm_call_ctors?.();
+ function writeFrame(input){
+  if(!(input instanceof Uint8Array)||input.length<8||input.length>MAX)fail('лимит кадра');
+  const cap=Math.min(25*MiB,2*input.length+8*MiB),p=e.blood_alloc(input.length,16)>>>0;
+  if(!p)fail('память');let q=0;
+  try{
+   q=e.blood_alloc(cap,16)>>>0;if(!q||Math.max(p+input.length,q+cap)>e.memory.buffer.byteLength)fail('память');
+   new Uint8Array(e.memory.buffer,p,input.length).set(input);
+   const n=e.rows_to_xlsx(p,input.length,q,cap);if(n<256||n>cap)fail('запись '+n);
+   return new Uint8Array(e.memory.buffer,q,n).slice();
+  }finally{if(q)e.blood_free(q,cap);e.blood_free(p,input.length)}
+
+ }
  return {read(input){const sheets=this.readAll(input);if(sheets.length!==1)fail('несколько листов');return sheets[0]},readAll(input){
   if(!(input instanceof Uint8Array)||input.length>8*MiB)fail('размер файла');
   const meta=openZip(input,{limit:24*MiB,maxEntries:32}),files=meta.entries;
@@ -84,15 +122,9 @@ export async function makeBloodXLSX(bytes){
    }
    if(pos!==n)fail('лишние данные книги');return external.sheets.map(sheet=>byNumber[sheet.number]);
   }finally{if(q)e.blood_free(q,cap);e.blood_free(p,input.length)}
- },write(rows){
-  const input=frameXlsx(rows),cap=Math.min(25*MiB,2*input.length+8*MiB),p=e.blood_alloc(input.length,16)>>>0;
-  if(!p)fail('память');let q=0;
-  try{
-   q=e.blood_alloc(cap,16)>>>0;if(!q||Math.max(p+input.length,q+cap)>e.memory.buffer.byteLength)fail('память');
-   new Uint8Array(e.memory.buffer,p,input.length).set(input);
-   const n=e.rows_to_xlsx(p,input.length,q,cap);if(n<256||n>cap)fail('запись '+n);
-   return new Uint8Array(e.memory.buffer,q,n).slice();
-  }finally{if(q)e.blood_free(q,cap);e.blood_free(p,input.length)}
+ },write(rows){return writeFrame(frameXlsx(rows))},writeVerifiedFrame(input,rows){
+  // Keep the old writer restrictions, even when the frame comes from native JSON.
+  checkXlsxRows(rows);checkFrameFirstRow(input,rows);const bytes=writeFrame(input);verifyXLSX(bytes,rows);return bytes;
  },get heapBytes(){return e.memory.buffer.byteLength}};
 }
 // Independent ZIP/CRC validation and deterministic XML verification.
@@ -133,5 +165,5 @@ export function verifyXLSX(bytes,rows){
  return {rows:n,cols:m,cells:count};
 }
 export async function loadBloodXLSX(){
- try{const r=await fetch(new URL('./xlsx.wasm?v=0221',import.meta.url),{credentials:'same-origin'});if(!r.ok)return null;return await makeBloodXLSX(await r.arrayBuffer())}catch{return null}
+ try{const r=await fetch(new URL('./xlsx.wasm?v=0222',import.meta.url),{credentials:'same-origin'});if(!r.ok)return null;return await makeBloodXLSX(await r.arrayBuffer())}catch{return null}
 }

@@ -1,7 +1,7 @@
 // Native RFC 8259 reader, independent verification with the old JS parser.
 // The frame keeps numbers as source lexemes to retain IEEE-754 JS semantics.
 const MiB=1048576,MAX=8*MiB,MAX_FRAME=20*MiB,MAX_ROWS=50000,MAX_COLS=512,MAX_CELLS=250000;
-export const JSON_HASH='0e49f8fe0090c63b26bba04dd249a3801a021965ae235e87c7499069f965e89b';
+export const JSON_HASH='3297dce635fe383d3d66fa54b2e172ff21ab6b47f9f0ce9985e30ea3f09f964c';
 const fail=s=>{throw Error('Blood JSON: '+s)};
 export function decodeJsonFrame(frame){
  if(!(frame instanceof Uint8Array)||frame.length<5||frame.length>MAX_FRAME)fail('размер кадра');
@@ -46,19 +46,19 @@ export async function makeBloodJSON(bytes){
  const {exports:e}=await WebAssembly.instantiate(mod);e.__wasm_call_ctors?.();
  function run(input,sep){
   if(!(input instanceof Uint8Array)||input.length>MAX)fail('лимит входа');
-  const cap=Math.min(MAX_FRAME,input.length*3+MiB),len=Math.max(1,input.length),p=e.blood_alloc(len,16)>>>0;
+  const cap=Math.min(sep==='xlsx'?10*MiB:MAX_FRAME,input.length*3+MiB),len=Math.max(1,input.length),p=e.blood_alloc(len,16)>>>0;
   if(!p)fail('память');let q=0;
   try{
    q=e.blood_alloc(cap,16)>>>0;if(!q||Math.max(p+len,q+cap)>e.memory.buffer.byteLength)fail('память');
    new Uint8Array(e.memory.buffer,p,input.length).set(input);
-   const n=sep===null?e.json_to_frame(p,input.length,q,cap):e.json_to_delimited(p,input.length,sep.charCodeAt(0),q,cap);
-   if(n<(sep===null?5:3)||n>cap)fail('структура или лимит '+n);
+   const n=sep===null?e.json_to_frame(p,input.length,q,cap):sep==='xlsx'?e.json_to_xlsx_frame(p,input.length,q,cap):e.json_to_delimited(p,input.length,sep.charCodeAt(0),q,cap);
+   if(n<(sep===null?5:sep==='xlsx'?8:3)||n>cap)fail('структура или лимит '+n);
    const v=new Uint8Array(e.memory.buffer,q,n);
    return sep===null?decodeJsonFrame(v):v.slice();
   }finally{if(q)e.blood_free(q,cap);e.blood_free(p,len)}
  }
- return {read(input){return run(input,null)},writeDelimited(input,sep){if(![',','\t'].includes(sep))fail('разделитель');return run(input,sep)},get heapBytes(){return e.memory.buffer.byteLength}};
+ return {read(input){return run(input,null)},xlsxFrame(input){return run(input,'xlsx')},writeDelimited(input,sep){if(![',','\t'].includes(sep))fail('разделитель');return run(input,sep)},get heapBytes(){return e.memory.buffer.byteLength}};
 }
 export async function loadBloodJSON(){
- try{const r=await fetch(new URL('./json.wasm?v=0221',import.meta.url),{credentials:'same-origin'});if(!r.ok)return null;return await makeBloodJSON(await r.arrayBuffer())}catch{return null}
+ try{const r=await fetch(new URL('./json.wasm?v=0222',import.meta.url),{credentials:'same-origin'});if(!r.ok)return null;return await makeBloodJSON(await r.arrayBuffer())}catch{return null}
 }

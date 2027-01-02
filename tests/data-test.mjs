@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {convertData,parseCSV,parseJSON,serializeCSV,packData} from '../data-core.js';
-import {packZip,unpackZip} from '../zip-core.js?v=0221';
+import {packZip,unpackZip} from '../zip-core.js?v=0222';
 import * as X from '../vendor/sheetjs/xlsx.mjs';
 import {zipSync} from '../vendor/fflate/fflate.mjs';
 const enc=s=>new TextEncoder().encode(s),dec=b=>new TextDecoder().decode(b);

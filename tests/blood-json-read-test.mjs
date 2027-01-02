@@ -24,7 +24,7 @@ test('direct native CSV and TSV is byte-exact for array and same-schema records'
 });
 test('noncanonical numbers and heterogeneous records retain the old write route',async()=>{
  for(const s of ['[[1.00,-0,1e2,1e-400,-1e-400]]','[{"b":1,"2":"two","1":"one"},{"extra":true}]','[{"a":1},{"b":2,"a":3}]']){
-  assert.deepEqual(c.read(enc(s)),parseJSON(s));await compare(s,'CSV','blood-csv-write');const x=await compare(s,'XLSX','blood-xlsx');assert.equal(x.metadata.writer,'blood-xlsx');
+  assert.deepEqual(c.read(enc(s)),parseJSON(s));await compare(s,'CSV','blood-csv-write');const x=await compare(s,'XLSX',s.includes('1.00')||s.includes('two')?'blood-xlsx':'blood-json-xlsx-pipeline');assert.equal(x.metadata.writer,'blood-xlsx');
  }
 });
 test('duplicate keys and unpaired surrogate text stay on old parser with identical bytes',async()=>{
@@ -56,12 +56,43 @@ test('randomized exact scalar and shape comparisons, including different object 
   const s=JSON.stringify(data);assert.deepEqual(c.read(enc(s)),parseJSON(s));const before=await convertData(args(s,'TSV')),[after]=await convertData({...args(s,'TSV'),jsonReader:c});assert.deepEqual(after.bytes,before[0].bytes)
  }
 });
-test('actual worker: direct CSV, existing XLSX, small JSON old path, malformed input rejected',async()=>{
+test('actual worker: direct CSV, direct XLSX, small JSON old path, malformed input rejected',async()=>{
  const oldFetch=globalThis.fetch,oldSelf=globalThis.self;let result;
  try{
   globalThis.fetch=async url=>new Response(await fs.readFile(new URL(url)),{status:200});globalThis.self={postMessage(v){result=v}};await import('../data-worker.js?v=json0221');
   const big=JSON.stringify(Array.from({length:2000},(_,i)=>[i,'Строка '+i,true,null]));
-  for(const [s,target,engine] of [[big,'CSV','blood-json-pipeline'],[big,'XLSX','blood-xlsx'],['[[1]]','JSON',undefined]]){const a=args(s,target);await self.onmessage({data:a});const [before]=await convertData(a);assert.deepEqual(result.results[0].bytes,before.bytes);assert.equal(result.results[0].metadata.engine,engine)}
+  for(const [s,target,engine] of [[big,'CSV','blood-json-pipeline'],[big,'XLSX','blood-json-xlsx-pipeline'],['[[1]]','JSON',undefined]]){const a=args(s,target);await self.onmessage({data:a});const [before]=await convertData(a);assert.deepEqual(result.results[0].bytes,before.bytes);assert.equal(result.results[0].metadata.engine,engine)}
   await self.onmessage({data:args(big.slice(0,-1),'CSV')});assert.match(result.error,/Некорректный JSON/);
  }finally{globalThis.fetch=oldFetch;globalThis.self=oldSelf}
+});
+test('direct native XLSX frame is byte-identical to legacy frame for arrays, sparse records and duplicate scalars',async()=>{
+ const {frameXlsx,verifyXLSX}=await import('../blood-lab/xlsx/core.mjs');
+ for(const s of ['[[1,"001",true,null],[],["текст & < > 😀","a\\r\\nb"],[false,-12.125]]','[{"id":1,"b":true},{"id":2,"c":"hello"},{"id":3,"b":null}]','[{"a":1,"a":2},{"a":false}]','\uFEFF [["\uFEFF",1e-20]]','[{"__proto__":"safe","constructor":false},{"other":"值"}]']){
+  const rows=parseJSON(s.replace(/^\uFEFF/,'')),frame=c.xlsxFrame(enc(s));
+  assert.deepEqual(frame,frameXlsx(rows));
+  const result=await compare(s,'XLSX','blood-json-xlsx-pipeline');assert.equal(result.metadata.reader,'blood-json');verifyXLSX(result.bytes,rows);
+ }
+});
+test('noncanonical numbers and JS key order must fall back exactly, including later row mismatches',async()=>{
+ for(const s of ['[[1.00,-0,1e2]]','[[1],[1.00]]','[{"b":1,"2":"two","1":"one"}]','[{"a":1},{"a":2,"3":3,"1":1}]','[[1e-400]]']){
+  await compare(s,'XLSX','blood-xlsx');
+ }
+});
+test('XLSX verified frame refuses altered first or later values, extra rows and forbidden XML text',async()=>{
+ const {frameXlsx}=await import('../blood-lab/xlsx/core.mjs'),r=[[1,'x'],[2,'y']];
+ for(const bad of [[[0,'x'],[2,'y']],[[1,'x'],[2,'z']],[[1,'x'],[2,'y'],[3,'z']]])assert.throws(()=>xlsx.writeVerifiedFrame(frameXlsx(bad),r));
+ for(const v of ['\u0000','_x0041_','\uFFFF','a'.repeat(32768),'\ud800'])assert.throws(()=>xlsx.writeVerifiedFrame(frameXlsx([['safe']]),[[v]]));
+ assert.throws(()=>xlsx.writeVerifiedFrame(Uint8Array.from([0,1,2]),r));
+});
+test('native direct XLSX 180 randomized ragged or sparse scalar tables match verified former writer',async()=>{
+ let seed=381321;const rand=()=>{seed^=seed<<13;seed^=seed>>>17;seed^=seed<<5;return seed>>>0};const vals=['','001','😀','часы','a,b','"&<>','a\nb',' x',null,true,false,1245,-23,0.125,1e-20];const keys=['b','a','00','__proto__','name','中'];
+ for(let i=0;i<180;i++){
+  const data=Array.from({length:1+rand()%18},()=>i%2?Array.from({length:1+rand()%8},()=>vals[rand()%vals.length]):Object.fromEntries(Array.from({length:1+rand()%8},()=>[keys[rand()%keys.length],vals[rand()%vals.length]])));
+  const s=JSON.stringify(data);await compare(s,'XLSX','blood-json-xlsx-pipeline');
+ }
+});
+test('native XLSX frame bounds shape, sparse lookup budget, and oversized input',()=>{
+ assert.throws(()=>c.xlsxFrame(enc(JSON.stringify([Array(513).fill('a')]))));assert.throws(()=>c.xlsxFrame(new Uint8Array(8*1048576+1)));
+ assert.throws(()=>c.xlsxFrame(enc('[[],[]]')));assert.throws(()=>c.xlsxFrame(enc('[{},{}]')));
+ const wide=JSON.stringify(Array.from({length:1000},()=>Object.fromEntries(Array.from({length:80},(_,i)=>['k'+i,i]))));assert.throws(()=>c.xlsxFrame(enc(wide)));
 });

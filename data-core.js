@@ -1,6 +1,6 @@
-import {verifyCSVWritten} from './blood-lab/csv/core.mjs?v=0221';
-import {verifyXLSX} from './blood-lab/xlsx/core.mjs?v=0221';
-import {unpackZip,packZip} from './zip-core.js?v=0221';
+import {verifyCSVWritten} from './blood-lab/csv/core.mjs?v=0222';
+import {verifyXLSX} from './blood-lab/xlsx/core.mjs?v=0222';
+import {unpackZip,packZip} from './zip-core.js?v=0222';
 const MiB=1024**2, MAX_CELLS=250000, MAX_ROWS=50000, MAX_COLS=512, MAX_TEXT=8*MiB;
 const decode=b=>{if(b.length>MAX_TEXT)throw Error('Текстовая таблица больше 8 МБ');try{return new TextDecoder('utf-8',{fatal:true}).decode(b)}catch{throw Error('Поддерживается UTF-8 / UTF-8 BOM')}};
 const encode=s=>new TextEncoder().encode(s);
@@ -90,7 +90,7 @@ export async function convertData({input,type,target,name,remaining=100*MiB,zipC
   return files.map((f,i)=>{let n=safeName(f.name.split('/').pop());if(seen.has(n.toLowerCase()))n=(i+1)+'-'+n;while(seen.has(n.toLowerCase()))n='_'+n;seen.add(n.toLowerCase());return {name:n,bytes:f.bytes,mime:'application/octet-stream',metadata:{kind:'archive',note:'Путь в ZIP: '+f.name+' · CRC32 проверен'}}});
  }
  if(typeof csvCodec==='function'&&type!=='XLSX'&&type!=='JSON')csvCodec=await csvCodec();
- let sheets,nativeTable=null,sourceSep=null,nativeReader=false,directJSON=null;
+ let sheets,nativeTable=null,sourceSep=null,nativeReader=false,directJSON=null,jsonFrame=null,nativeJsonXlsx=false;
  if(type==='XLSX'){
   if(xlsxReader){try{let codec=typeof xlsxReader==='function'?await xlsxReader():xlsxReader;if(codec){sheets=codec.readAll?codec.readAll(b):[codec.read(b)];nativeReader=true}}catch{}}
   xlsxReader=null;if(!nativeReader)sheets=await readXlsx(b);if(typeof csvCodec==='function')csvCodec=await csvCodec();
@@ -104,6 +104,10 @@ export async function convertData({input,type,target,name,remaining=100*MiB,zipC
     const candidate=codec.writeDelimited(b,sep);verifyCSVWritten(candidate,normalized,sep);
     directJSON=candidate;
    }
+  }catch{}
+  if(jsonReader&&target==='XLSX'&&xlsxCodec)try{
+   const codec=typeof jsonReader==='function'?await jsonReader():jsonReader;
+   if(codec)jsonFrame=codec.xlsxFrame(b);
   }catch{}
   jsonReader=null;if(!directJSON&&typeof csvCodec==='function'&&['CSV','TSV'].includes(target))csvCodec=await csvCodec();sheets=[{rows}];
  }
@@ -119,7 +123,9 @@ export async function convertData({input,type,target,name,remaining=100*MiB,zipC
  for(let i=0;i<sheets.length;i++){
   const {name:sheet,rows,formulas=0}=sheets[i],dimensions=shape(rows);
   let bytes,nativeWriter=false,nativeXlsx=false;if(target==='XLSX'){
-   if(xlsxCodec)try{const candidate=xlsxCodec.write(rows);await verifyXLSX(candidate,rows);bytes=candidate;nativeXlsx=true}catch{}
+   if(xlsxCodec&&jsonFrame)try{bytes=xlsxCodec.writeVerifiedFrame(jsonFrame,rows);nativeXlsx=true;nativeJsonXlsx=true}catch{}
+   jsonFrame=null;
+   if(!nativeXlsx&&xlsxCodec)try{const candidate=xlsxCodec.write(rows);await verifyXLSX(candidate,rows);bytes=candidate;nativeXlsx=true}catch{}
    if(!nativeXlsx)bytes=await writeXlsx(rows);
   }else if(target==='JSON')bytes=nativeTable?nativeTable.json:encode(JSON.stringify(rows));else if(target==='CSV'||target==='TSV'){
    const sep=target==='TSV'?'\t':',';
@@ -131,7 +137,7 @@ export async function convertData({input,type,target,name,remaining=100*MiB,zipC
   }else throw Error('Неизвестный формат таблицы');
   total+=bytes.length;if(total>remaining)throw Error('Результаты превышают предел');
   const suffix=sheets.length>1?'-'+(i+1)+'-'+safeName(sheet):'';
-  output.push({name:base+suffix+'.'+target.toLowerCase(),bytes,mime:mime[target],metadata:{kind:'table',...dimensions,...(nativeTable?{engine:'blood-csv'}:nativeWriter?{engine:'blood-csv-write'}:{}),...(nativeWriter?{writer:directJSON?'blood-json':'blood-csv'}:nativeXlsx?{writer:'blood-xlsx',engine:'blood-xlsx'}:{}),...(nativeReader?{reader:'blood-xlsx',engine:'blood-xlsx-read'}:directJSON?{reader:'blood-json',engine:'blood-json-pipeline'}:{}),note:(nativeTable?'Blood: проверены все исходные строковые значения. ':'')+(nativeWriter?'Blood: запись CSV/TSV проверена побайтно. ':'')+(nativeXlsx?'Blood: XLSX записан и проверен по всем ячейкам. ':'')+(nativeReader?'Blood: XLSX прочитан и проверен по всем ячейкам. ':'')+(directJSON?'Blood: JSON прочитан и проверен по всем ячейкам. ':'')+(sheet?'Лист: '+sheet+'. ':'')+'Только значения; форматирование и формулы не переносятся.'+(formulas?' Сохранённые результаты формул: '+formulas+'.':'')}});
+  output.push({name:base+suffix+'.'+target.toLowerCase(),bytes,mime:mime[target],metadata:{kind:'table',...dimensions,...(nativeTable?{engine:'blood-csv'}:nativeWriter?{engine:'blood-csv-write'}:{}),...(nativeWriter?{writer:directJSON?'blood-json':'blood-csv'}:nativeXlsx?{writer:'blood-xlsx',engine:'blood-xlsx'}:{}),...(nativeReader?{reader:'blood-xlsx',engine:'blood-xlsx-read'}:directJSON?{reader:'blood-json',engine:'blood-json-pipeline'}:nativeJsonXlsx?{reader:'blood-json',engine:'blood-json-xlsx-pipeline'}:{}),note:(nativeTable?'Blood: проверены все исходные строковые значения. ':'')+(nativeWriter?'Blood: запись CSV/TSV проверена побайтно. ':'')+(nativeXlsx?'Blood: XLSX записан и проверен по всем ячейкам. ':'')+(nativeReader?'Blood: XLSX прочитан и проверен по всем ячейкам. ':'')+(directJSON||nativeJsonXlsx?'Blood: JSON прочитан и проверен по всем ячейкам. ':'')+(sheet?'Лист: '+sheet+'. ':'')+'Только значения; форматирование и формулы не переносятся.'+(formulas?' Сохранённые результаты формул: '+formulas+'.':'')}});
  }
  return output;
 }
