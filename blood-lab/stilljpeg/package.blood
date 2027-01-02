@@ -1,0 +1,6 @@
+Package {
+ name: "stilljpeglab"
+ caps: []
+ deps: [Dep { name: "image", source: .Path { path: "../src/pkg/image" } }]
+ ffi: Ffi { symbols: ["still_to_jpeg", "decode_jpeg"] }
+}
