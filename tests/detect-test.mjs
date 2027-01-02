@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import {inspectInput} from '../input-detect.js';
-import {packZip} from '../zip-core.js?v=0219';
+import {packZip} from '../zip-core.js?v=0220';
 const f=(name,b)=>Object.assign(new Blob([b]),{name});
 test('signature has priority over misleading extension',async()=>assert.equal((await inspectInput(f('fake.txt',await fs.readFile(new URL('./fixtures/tagged.png',import.meta.url))))).type,'PNG'));
 test('text extension and UTF8',async()=>assert.equal((await inspectInput(f('a.csv','имя;код\nАнна;00123'))).type,'CSV'));

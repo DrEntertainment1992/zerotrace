@@ -103,19 +103,32 @@ priv fn clean(mut result:Vec<u8>,data:[u8]) {
     }
     while result.len()>0u64&&space(result[result.len()-1u64]) {let _=result.pop() ?? 0u8}
 }
-priv fn flush(mut out:Vec<u8>,mut buf:Vec<u8>,mut temp:Vec<u8>,kind:u8,mut count:u64) -> bool {
+// The structured result uses the existing DOCX writer's little-endian
+// frame. Counts are backpatched after reading each table and row.
+priv fn put32(mut out:Vec<u8>,n:u64) {
+    for shift in 0u64..4u64 {out.push(((n>>(8u64*shift))&255u64).to_u8())}
+}
+priv fn patch32(mut out:Vec<u8>,pos:u64,n:u64) {
+    for shift in 0u64..4u64 {out[pos+shift]=((n>>(8u64*shift))&255u64).to_u8()}
+}
+priv fn flush(mut out:Vec<u8>,mut buf:Vec<u8>,mut temp:Vec<u8>,kind:u8,mut count:u64,structured:bool) -> bool {
     let v=buf.view_of()
     if kind!=9u8 {clean(mut temp,v);v=temp.view_of()}
     if v.len>0u64||kind==1u8 {
-        if count>0u64 {out.push(10u8)}
+        if structured {
+            out.push(0u8);out.push(if kind>=2u8&&kind<=7u8 {kind-1u8}else{0u8})
+            put32(mut out,v.len+(if kind==8u8 {4u64}else{0u64}))
+        }else if count>0u64 {out.push(10u8)}
         count+=1u64
         if kind==8u8 {out.push_bytes(b"\xe2\x80\xa2 ")}
         out.push_bytes(v)
     }
     buf.clear();count<=20_000u64
 }
-priv fn extract(input:[u8],cap:u64) -> Option<Vec<u8>> {
+priv fn extract(input:[u8],cap:u64,structured:bool) -> Option<Vec<u8>> {
     let out:Vec<u8>=Vec.with_capacity_u8(input.len)
+    if structured {put32(mut out,0u64)}
+    let table_pos=0u64;let row_pos=0u64;let total_rows=0u64;let total_cells=0u64
     let buf:Vec<u8>=[];let tmp:Vec<u8>=[];let decoded=std.bytes.Bytes.new()
     let stack=[0u8;100];let depth=0u64;let leaf=0u8;let table=false;let row=false;let cell=false
     let count=0u64;let rows=0u64;let cells=0u64;let table_started=false
@@ -160,7 +173,7 @@ priv fn extract(input:[u8],cap:u64) -> Option<Vec<u8>> {
             if void_tag {
                 if closing {return .None}
                 if tag==80u8 {if table&&!cell {return .None};buf.push(10u8)}
-                else if tag==81u8 {if leaf!=0u8||table {return .None};if !flush(mut out,mut buf,mut tmp,0u8,mut count) {return .None}}
+                else if tag==81u8 {if leaf!=0u8||table {return .None};if !flush(mut out,mut buf,mut tmp,0u8,mut count,structured) {return .None}}
                 continue
             }
             if empty {return .None}
@@ -168,20 +181,25 @@ priv fn extract(input:[u8],cap:u64) -> Option<Vec<u8>> {
                 if depth>=100u64 {return .None};stack[depth]=tag;depth+=1u64
                 if tag>=1u8&&tag<=12u8 {
                     if leaf!=0u8||table {return .None}
-                    if !flush(mut out,mut buf,mut tmp,0u8,mut count) {return .None};leaf=tag
+                    if !flush(mut out,mut buf,mut tmp,0u8,mut count,structured) {return .None};leaf=tag
                 }else if tag>=20u8&&tag<=32u8 {
                     if leaf!=0u8||table {return .None}
-                    if !flush(mut out,mut buf,mut tmp,0u8,mut count) {return .None}
+                    if !flush(mut out,mut buf,mut tmp,0u8,mut count,structured) {return .None}
                 }else if tag==40u8 {
                     if table||leaf!=0u8 {return .None}
-                    if !flush(mut out,mut buf,mut tmp,0u8,mut count) {return .None};table=true;rows=0u64;table_started=false
+                    if !flush(mut out,mut buf,mut tmp,0u8,mut count,structured) {return .None};table=true;rows=0u64;table_started=false
                 }else if tag>=41u8&&tag<=43u8 {if !table||row||cell {return .None}}
                 else if tag==44u8 {
                     if !table||row||cell {return .None}
-                    if !table_started {if count>0u64 {out.push(10u8)};count+=1u64;table_started=true}
-                    else {out.push(10u8)};rows+=1u64;row=true;cells=0u64
+                    if !table_started {
+                        if structured {out.push(1u8);table_pos=out.len();put32(mut out,0u64)}
+                        else if count>0u64 {out.push(10u8)}
+                        count+=1u64;table_started=true
+                    }else if !structured {out.push(10u8)}
+                    if structured {row_pos=out.len();put32(mut out,0u64)}
+                    rows+=1u64;total_rows+=1u64;row=true;cells=0u64
                 }else if tag==45u8||tag==46u8 {
-                    if !row||cell {return .None};if cells>0u64 {out.push(9u8)};cells+=1u64;cell=true;buf.clear()
+                    if !row||cell {return .None};if !structured&&cells>0u64 {out.push(9u8)};cells+=1u64;total_cells+=1u64;cell=true;buf.clear()
                 }else if tag>=60u8&&tag<=79u8 {if table&&!cell {return .None}}
                 else if tag==83u8||tag==84u8 {if table||leaf!=0u8 {return .None}}
                 else {return .None}
@@ -189,22 +207,30 @@ priv fn extract(input:[u8],cap:u64) -> Option<Vec<u8>> {
                 if depth==0u64||stack[depth-1u64]!=tag {return .None};depth-=1u64
                 if tag>=1u8&&tag<=12u8 {
                     if leaf!=tag {return .None}
-                    if !flush(mut out,mut buf,mut tmp,leaf,mut count) {return .None};leaf=0u8
-                }else if tag>=20u8&&tag<=32u8 {if !flush(mut out,mut buf,mut tmp,0u8,mut count) {return .None}}
-                else if tag==45u8||tag==46u8 {if !cell {return .None};clean(mut tmp,buf.view_of());out.push_bytes(tmp.view_of());buf.clear();cell=false}
-                else if tag==44u8 {if cell||!row {return .None};row=false}
-                else if tag==40u8 {if row||cell||!table {return .None};table=false}
+                    if !flush(mut out,mut buf,mut tmp,leaf,mut count,structured) {return .None};leaf=0u8
+                }else if tag>=20u8&&tag<=32u8 {if !flush(mut out,mut buf,mut tmp,0u8,mut count,structured) {return .None}}
+                else if tag==45u8||tag==46u8 {if !cell {return .None};clean(mut tmp,buf.view_of());if structured {put32(mut out,tmp.len())};out.push_bytes(tmp.view_of());buf.clear();cell=false}
+                else if tag==44u8 {if cell||!row {return .None};if structured {patch32(mut out,row_pos,cells)};row=false}
+                else if tag==40u8 {if row||cell||!table {return .None};if structured&&table_started {patch32(mut out,table_pos,rows)};table=false}
             }
         }
-        if out.len()>cap||buf.len()>cap||count>20_000u64||rows>50_000u64||cells>512u64 {return .None}
+        if out.len()>cap||buf.len()>cap||count>20_000u64||rows>50_000u64||cells>512u64||(structured&&(total_rows>50_000u64||total_cells>250_000u64)) {return .None}
     }
     if depth!=0u64||table||row||cell||leaf!=0u8 {return .None}
-    if !flush(mut out,mut buf,mut tmp,0u8,mut count)||count==0u64||out.len()>cap {return .None}
+    if !flush(mut out,mut buf,mut tmp,0u8,mut count,structured)||count==0u64||out.len()>cap {return .None}
+    if structured {patch32(mut out,0u64,count)}
     .Some(move out)
 }
 @export("html_to_txt")
 pub fn html_to_txt(input:[u8],mut dest:[u8]) -> i32 {
     if input.len==0u64||input.len>8_388_608u64||dest.len>8_500_000u64 {return -2}
-    let result=extract(input,dest.len)
+    let result=extract(input,dest.len,false)
+    match move result {.None=>-1,.Some(bytes)=>{let _=std.slice.copy_bytes(mut dest[0u64..bytes.len()],bytes.view_of());bytes.len().to_i32()}}
+}
+
+@export("html_to_blocks")
+pub fn html_to_blocks(input:[u8],mut dest:[u8]) -> i32 {
+    if input.len==0u64||input.len>8_388_608u64||dest.len<4u64||dest.len>10_485_760u64 {return -2}
+    let result=extract(input,dest.len,true)
     match move result {.None=>-1,.Some(bytes)=>{let _=std.slice.copy_bytes(mut dest[0u64..bytes.len()],bytes.view_of());bytes.len().to_i32()}}
 }

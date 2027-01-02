@@ -1,4 +1,4 @@
-import {unpackZip} from '../../zip-core.js?v=0219';
+import {unpackZip} from '../../zip-core.js?v=0220';
 const MiB=1048576,MAX=10*MiB,enc=new TextEncoder(),dec=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}),fail=()=>{throw Error('Blood DOCX: неподдерживаемый исходный текст')};
 function valid(s){if(typeof s!=='string'||/[\u0000-\u0008\u000b-\u000f\u0010-\u001f\ufffe\uffff]/u.test(s)||/[\ud800-\udfff]/u.test(s))fail();return s}
 export function frameDocx(blocks){
@@ -65,7 +65,7 @@ export function writerAPI(e){
    const bytes=new Uint8Array(e.memory.buffer,q,n).slice();verifyWrittenDocx(bytes,blocks);return bytes;
   }finally{if(q)e.blood_free(q,cap);e.blood_free(p,alloc)}
  };
- return {writeText(input,blocks){for(const b of blocks){if(b.kind!=='p'||b.level!==0)fail();valid(b.text)}return write(input,blocks,true)},writeBlocks(blocks){return write(frameDocx(blocks),blocks,false)}};
+ return {writeText(input,blocks){for(const b of blocks){if(b.kind!=='p'||b.level!==0)fail();valid(b.text)}return write(input,blocks,true)},writeBlocks(blocks){return write(frameDocx(blocks),blocks,false)},writeFrame(frame,blocks){return write(frame,blocks,false)}};
 }
 
 export const DOCX_WRITE_HASH='28dba043f50b3150bf8e1e23b8b4064134d5b63bec6eeb6af65e91836296b2c4';
@@ -74,4 +74,4 @@ export async function makeBloodDOCXWriter(bytes){
  const mod=await WebAssembly.compile(bytes);if(WebAssembly.Module.imports(mod).length)fail();const {exports:e}=await WebAssembly.instantiate(mod);e.__wasm_call_ctors?.();
  return {...writerAPI(e),get heapBytes(){return e.memory.buffer.byteLength}};
 }
-export async function loadBloodDOCXWriter(){try{const r=await fetch(new URL('./write/docx-write.wasm?v=0219',import.meta.url),{credentials:'same-origin'});if(!r.ok)return null;return await makeBloodDOCXWriter(await r.arrayBuffer())}catch{return null}}
+export async function loadBloodDOCXWriter(){try{const r=await fetch(new URL('./write/docx-write.wasm?v=0220',import.meta.url),{credentials:'same-origin'});if(!r.ok)return null;return await makeBloodDOCXWriter(await r.arrayBuffer())}catch{return null}}

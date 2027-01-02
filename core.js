@@ -1,5 +1,5 @@
-import {tryBloodFile,canTryBlood} from './blood-jpeg-client.mjs?v=0219';
-export {createBloodBatch} from './blood-jpeg-client.mjs?v=0219';
+import {tryBloodFile,canTryBlood} from './blood-jpeg-client.mjs?v=0220';
+export {createBloodBatch} from './blood-jpeg-client.mjs?v=0220';
 import {checkConverterSize} from './converter-limits.mjs?v=017';
 import {localPDFTask} from './pdf-local-range.mjs?v=017';
 import {inspectFile,imageInfo,planSize,limits,MAX_RESULTS,MiB} from './formats.js?v=007';
@@ -26,7 +26,7 @@ function canvas(w,h,policy=limits()){
 async function encode(c,mime='image/png',q=.9){let b=await new Promise(r=>c.toBlob(r,mime,q));if(!b||b.type!==mime)throw Error('Браузер не смог кодировать изображение');return b}
 function dataWorker(payload,transfers,signal){
  abortCheck(signal);return new Promise((ok,fail)=>{
- const w=new Worker(new URL('./data-worker.js?v=0219',import.meta.url),{type:'module'});let done=false;
+ const w=new Worker(new URL('./data-worker.js?v=0220',import.meta.url),{type:'module'});let done=false;
  const finish=(error,result)=>{if(done)return;done=true;clearTimeout(timer);signal?.removeEventListener('abort',cancel);w.terminate();error?fail(error):ok(result)};
  const cancel=()=>finish(new DOMException('Отменено','AbortError'));
  const timer=setTimeout(()=>finish(Error('Лимит времени обработки таблицы или архива.')),45000);
