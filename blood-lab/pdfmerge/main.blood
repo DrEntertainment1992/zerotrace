@@ -1,0 +1,37 @@
+namespace pdfmergelab
+priv fn read32(b:[u8],p:u64) -> u64 {
+    b[p].to_u64()|(b[p+1u64].to_u64()<<8u64)|(b[p+2u64].to_u64()<<16u64)|(b[p+3u64].to_u64()<<24u64)
+}
+priv fn merge(input:[u8],mut result:[u8]) -> i32 fails {pdf.Error} {
+    let count=read32(input,0u64)
+    if count<2u64||count>20u64 {return -2}
+    let writer=pdf.Writer.new(input.len)
+    let p=4u64;let total=0u64
+    for _ in 0u64..count {
+        if p+4u64>input.len {return -1}
+        let n=read32(input,p);p+=4u64
+        if n<8u64||n>8_388_608u64||n>input.len-p {return -2}
+        let bytes=input[p..p+n];p+=n
+        let doc=pdf.parse_doc(bytes)?
+        let declared=pdf.quick_page_count(bytes,mut doc)?
+        if declared==0u64||total+declared>200u64 {return -2}
+        let pages=pdf.collect_pages_strict(bytes,mut doc)?
+        if pages.len()!=declared {return -2}
+        let selected:Vec<u64>=Vec.with_capacity(declared)
+        for i in 0u64..declared {selected.push(i)}
+        pdf.append_doc_pages(mut writer,bytes,mut doc,pages.view_of(),selected.view_of())?
+        total+=declared
+        if writer.out.len()>result.len {return -3}
+    }
+    if p!=input.len {return -1}
+    pdf.finish_pdf(mut writer)?
+    let bytes=writer.out.view_of()
+    if bytes.len()>result.len {return -3}
+    let _=std.slice.copy_bytes(mut result[0..bytes.len],bytes)
+    bytes.len.to_i32()
+}
+@export("merge_pdfs")
+pub fn merge_pdfs(input:[u8],mut out:[u8]) -> i32 {
+    if input.len<20u64||input.len>12_583_000u64||out.len<256u64||out.len>25_165_824u64 {return -2}
+    try {merge(input,mut out)?}catch{_=>-1}
+}

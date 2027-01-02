@@ -62,7 +62,7 @@ async function add(files){
  }finally{if(gen===generation){adding=false;render(added);status(errors.length?errors.slice(0,3).join(' · '):entries.length>=2?'Расставьте файлы в нужном порядке':'Добавьте ещё один файл',!!errors.length)}}
 }
 function name(){const s=$('output-name').value.trim().replace(/\.pdf$/i,'').replace(/[\\/:*?"<>|\x00-\x1f]/g,'_').slice(0,100);return (s||'merged')+'.pdf'}
-function showResult(r){result=new Blob([r.bytes],{type:'application/pdf'});url=URL.createObjectURL(result);$('download').href=url;$('download').download=name();$('result-title').textContent=name();const defaults=r.parts.filter(p=>p.metadata&&!p.metadata.sourceDpi).length;$('result-info').textContent=r.pages+' стр. · '+size(result.size)+' · '+entries.length+' файлов'+(defaults?' · '+defaults+' изображ. без DPI: 96 DPI':'');$('result').hidden=false;try{$('share').hidden=!(navigator.canShare?.({files:[new File([result],name(),{type:'application/pdf'})]}))}catch{}status('Документ готов. Можно скачать.')}
+function showResult(r){result=new Blob([r.bytes],{type:'application/pdf'});url=URL.createObjectURL(result);$('download').href=url;$('download').download=name();$('result-title').textContent=name();const defaults=r.parts.filter(p=>p.metadata&&!p.metadata.sourceDpi).length;$('result-info').textContent=r.pages+' стр. · '+size(result.size)+' · '+entries.length+' файлов'+(defaults?' · '+defaults+' изображ. без DPI: 96 DPI':'')+(r.engine==='blood-pdf-merge'?' · Blood: страницы и потоки проверены':'');$('result').hidden=false;try{$('share').hidden=!(navigator.canShare?.({files:[new File([result],name(),{type:'application/pdf'})]}))}catch{}status('Документ готов. Можно скачать.')}
 function finish(error,r){
  if(!busy)return;busy=false;worker?.terminate();worker=null;clearTimeout(timer);timer=null;$('cancel').hidden=true;$('progress').hidden=true;render();
  if(error)status(error,true);else showResult(r);
@@ -71,7 +71,7 @@ $('run').onclick=()=>{
  if(busy||adding)return;if(entries.length<2){$('files').click();return}invalidate();busy=true;stopPreviews();render();$('progress').hidden=false;$('progress').value=0;$('cancel').hidden=false;status('Подготавливаем файлы…');
  const gen=++generation;
  try{
-  worker=new Worker(new URL('./merge-worker.mjs?v=013',import.meta.url),{type:'module'});
+  worker=new Worker(new URL('./merge-worker.mjs?v=0225',import.meta.url),{type:'module'});
   worker.onmessage=({data:r})=>{if(gen!==generation||!busy)return;if(r.progress){const p=r.progress;$('progress').value=p.index/p.total;status(p.index===p.total?'Сохраняем PDF…':(p.index+1)+' / '+p.total+' · '+p.name);return}finish(r.error,r)};
   worker.onerror=()=>{if(gen===generation)finish('Не удалось запустить локальный обработчик')};
   timer=setTimeout(()=>{if(gen===generation)finish('Превышено время объединения, попробуйте меньший набор файлов')},120000);

@@ -2,7 +2,7 @@
 // flat-page ReportLab-shaped envelope and a single ordinary horizontal
 // Helvetica text object per page are accepted. Producer strings do not grant
 // trust: all offsets, objects, page references, operators and text are checked.
-import {verifyPDFTextPages} from './core.mjs?v=0224';
+import {verifyPDFTextPages} from './core.mjs?v=0225';
 const MiB=1048576,MAX=4*MiB,OUT=8*MiB,STREAM=1*MiB;
 const fail=s=>{throw Error('Strict PDF: '+s)};
 const ws=s=>s.replace(/^[\x09\x0a\x0d\x20]+|[\x09\x0a\x0d\x20]+$/g,'').replace(/[\x09\x0a\x0d\x20]+/g,' ');

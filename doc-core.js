@@ -1,5 +1,5 @@
 import {parse,SaxesParser} from './vendor/document-parsers/parsers.mjs';
-import {unpackZip,packZip} from './zip-core.js?v=0224';
+import {unpackZip,packZip} from './zip-core.js?v=0225';
 const MiB=1024**2, MAX_TEXT=8*MiB, MAX_BLOCKS=20000;
 const encoder=new TextEncoder(), enc=s=>encoder.encode(s);
 function text(bytes){if(bytes.length>MAX_TEXT)throw Error('Текст документа больше 8 МБ');try{return new TextDecoder('utf-8',{fatal:true}).decode(bytes)}catch{throw Error('Требуется UTF-8 / UTF-8 BOM')}}

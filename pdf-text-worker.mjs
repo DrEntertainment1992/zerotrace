@@ -1,7 +1,7 @@
 // Lightweight cancellable worker; do not load document/table/ZIP workers on
 // PDF text conversion. The full reference remains in the caller if needed.
-import {loadBloodPDFText} from './blood-lab/pdftext/core.mjs?v=0224';
-import {verifyStrictPDF} from './blood-lab/pdftext/strict.mjs?v=0224';
+import {loadBloodPDFText} from './blood-lab/pdftext/core.mjs?v=0225';
+import {verifyStrictPDF} from './blood-lab/pdftext/strict.mjs?v=0225';
 self.onmessage=async({data})=>{
  try{
   const c=await loadBloodPDFText();if(!c){self.postMessage({results:null});return}

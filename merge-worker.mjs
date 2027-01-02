@@ -1,4 +1,4 @@
-import {mergePDF} from './merge-core.mjs?v=013';
+import {mergePDF} from './merge-core.mjs?v=0225';
 import {limits} from './formats.js';
 self.onmessage=async({data:{files,policy:requested}})=>{
  try{
@@ -9,7 +9,8 @@ self.onmessage=async({data:{files,policy:requested}})=>{
    if(!codec){const [m,w]=await Promise.all([import('./magick-core.js?v=013'),import('./wasm-loader.js')]);await m.initMagick(await w.loadWasm(),policy);codec=m}
    return codec.convertMagick(bytes,type,'PDF',{quality:1,losslessPDF:true,remaining},policy);
   };
-  const result=await mergePDF(files,{policy,convertImage,onProgress:p=>self.postMessage({progress:p})});
+  const nativeCodec=async()=> (await import('./blood-lab/pdfmerge/core.mjs?v=0225')).loadBloodPDFMerge();
+  const result=await mergePDF(files,{policy,convertImage,nativeCodec,onProgress:p=>self.postMessage({progress:p})});
   self.postMessage(result,[result.bytes.buffer]);
  }catch(e){self.postMessage({error:e.message||'Ошибка объединения'})}
 }

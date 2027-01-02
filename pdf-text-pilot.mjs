@@ -1,7 +1,7 @@
 // Run a bounded native PDF candidate independently of the established PDF.js
 // route. A slow or unsupported candidate never delays a completed reference
 // by more than 100 ms; the native worker is always terminable.
-import {verifyPDFTextPages} from './blood-lab/pdftext/core.mjs?v=0224';
+import {verifyPDFTextPages} from './blood-lab/pdftext/core.mjs?v=0225';
 const MiB=1048576;
 export function startPDFTextPilot(file,run,signal){
  if(file.size<16384||file.size>4*MiB)return {fast:async()=>null,choose:async pages=>({pages,native:false}),stop(){}};

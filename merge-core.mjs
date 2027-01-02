@@ -67,8 +67,32 @@ function imageStreamsAreLossless(pdf){
  }
  return count>0;
 }
-export async function mergePDF(files,{policy=limits(),convertImage,onProgress=()=>{}}={}){
+async function nativePDFMerge(files,policy,codecLoader,onProgress){
+ const MiB2=1024**2,limit=mergeLimits(policy),sum=files.reduce((n,f)=>n+f.size,0);
+ if(!codecLoader||sum>(policy.mobile?6:12)*MiB2-4-4*files.length||files.some(f=>f.size>8*MiB2))return null;
+ // Only PDF-only batches use the native pilot. Mixed image/PDF conversion
+ // continues through the proven image and PDF-lib path.
+ for(const file of files){if(typeof file.slice!=='function'||detectBytes(new Uint8Array(await file.slice(0,16384).arrayBuffer()),'')!=='PDF')return null}
+ const {allowNativePDF,verifyMergedPDF}=await import('./blood-lab/pdfmerge/verify.mjs?v=0225');
+ const inputs=[],sources=[],parts=[];let total=0;
+ for(let i=0;i<files.length;i++){
+  const file=files[i];onProgress({index:i,total:files.length,name:file.name});
+  const input=new Uint8Array(await file.arrayBuffer());if(input.length!==file.size||detectBytes(input,'')!=='PDF')return null;
+  const pdf=await PDFDocument.load(input,{updateMetadata:false,throwOnInvalidObject:true,ignoreEncryption:false});assertStaticPDF(pdf);
+  if(!allowNativePDF(pdf))return null;
+  const count=pdf.getPageCount();if(count<1||total+count>limit.pages)return null;
+  total+=count;inputs.push(input);sources.push(pdf);parts.push({name:file.name,type:'PDF',pages:count,metadata:null});
+ }
+ const codec=typeof codecLoader==='function'?await codecLoader():codecLoader;if(!codec)return null;
+ onProgress({index:files.length,total:files.length,name:'Blood: проверка страниц…'});
+ const bytes=codec.merge(inputs);if(bytes.length>limit.output)return null;
+ const output=await PDFDocument.load(bytes,{updateMetadata:false,throwOnInvalidObject:true,ignoreEncryption:false});assertStaticPDF(output);
+ const verified=verifyMergedPDF(sources,output);if(verified.pages!==total)return null;
+ return {bytes,pages:total,parts,engine:'blood-pdf-merge',verifiedStreamBytes:verified.verifiedStreamBytes};
+}
+export async function mergePDF(files,{policy=limits(),convertImage,onProgress=()=>{},nativeCodec=null}={}){
  validateMergeFiles(files,policy);
+ if(nativeCodec)try{const result=await nativePDFMerge(files,policy,nativeCodec,onProgress);if(result)return result}catch{}
  const limit=mergeLimits(policy),out=await PDFDocument.create({updateMetadata:false});let total=0,intent,partsBytes=0;const parts=[];
  for(let i=0;i<files.length;i++){
   const file=files[i];onProgress({index:i,total:files.length,name:file.name});

@@ -1,0 +1,6 @@
+Package {
+ name: "pdfmergelab"
+ caps: []
+ deps: [Dep { name: "pdf", source: .Path { path: "../src/pkg/pdf" } }]
+ ffi: Ffi { symbols: ["merge_pdfs"] }
+}
