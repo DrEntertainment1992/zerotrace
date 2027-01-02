@@ -1,5 +1,5 @@
-import {tryBloodFile,canTryBlood} from './blood-jpeg-client.mjs?v=0205';
-export {createBloodBatch} from './blood-jpeg-client.mjs?v=0205';
+import {tryBloodFile,canTryBlood} from './blood-jpeg-client.mjs?v=0206';
+export {createBloodBatch} from './blood-jpeg-client.mjs?v=0206';
 import {checkConverterSize} from './converter-limits.mjs?v=017';
 import {localPDFTask} from './pdf-local-range.mjs?v=017';
 import {inspectFile,imageInfo,planSize,limits,MAX_RESULTS,MiB} from './formats.js?v=007';

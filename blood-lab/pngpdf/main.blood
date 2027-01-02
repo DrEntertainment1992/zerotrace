@@ -62,20 +62,26 @@ priv fn checked(bytes:[u8],idat:[u8],icc:[u8],w:u32,h:u32,channels:u32,pw:u32,ph
     let has_alpha=channels==2u32||channels==4u32
     let ch=if channels<=2u32 {1u32}else{3u32}
     let (color,mask)=if has_alpha {split_alpha(img,w,h,ch,true)}else{{let data:Vec<u8>=Vec.with_capacity_u8(idat.len);data.push_bytes(idat);(data,Vec.with_capacity_u8(0u64))}}
-    write_pdf(color,mask,icc,w,h,ch,has_alpha,pw,ph,8u32)
+    write_pdf(color,mask,icc,w,h,ch,has_alpha,pw,ph,8u32,b"")
 }
-priv fn write_pdf(color:Vec<u8>,mask:Vec<u8>,icc:[u8],w:u32,h:u32,ch:u32,has_alpha:bool,pw:u32,ph:u32,depth:u32) -> Vec<u8> {
-    let out:Vec<u8>=Vec.with_capacity_u8(color.len()+mask.len()+icc.len+4096u64)
-    let offsets=[0u64;8]
+priv fn write_pdf(color:Vec<u8>,mask:Vec<u8>,icc:[u8],w:u32,h:u32,ch:u32,has_alpha:bool,pw:u32,ph:u32,depth:u32,archive:[u8]) -> Vec<u8> {
+    let out:Vec<u8>=Vec.with_capacity_u8(color.len()+mask.len()+icc.len+archive.len+4096u64)
+    let offsets=[0u64;10]
+    let mask_id=if icc.len>0u64 {7u64}else{6u64}
+    let file_id=mask_id+(if has_alpha {1u64}else{0u64})
+    let embedded_id=file_id+1u64
     if depth==16u32 {out.push_bytes(b"%PDF-1.5\n%\xe2\xe3\xcf\xd3\n")}else{out.push_bytes(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")}
-    start_obj(mut out,1u64,mut offsets);out.push_bytes(b"<< /Type /Catalog /Pages 2 0 R >>\nendobj\n")
+    start_obj(mut out,1u64,mut offsets);out.push_bytes(b"<< /Type /Catalog /Pages 2 0 R")
+    if archive.len>0u64 {
+        out.push_bytes(b" /Names << /EmbeddedFiles << /Names [(source-color16.png) ");decimal(mut out,file_id);out.push_bytes(b" 0 R] >> >>")
+    }
+    out.push_bytes(b" >>\nendobj\n")
     start_obj(mut out,2u64,mut offsets);out.push_bytes(b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n")
     start_obj(mut out,3u64,mut offsets);out.push_bytes(b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ")
     point(mut out,pw.to_i64());out.push(32u8);point(mut out,ph.to_i64())
     out.push_bytes(b"] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>\nendobj\n")
     start_obj(mut out,4u64,mut offsets);image_header(mut out,w,h,depth)
     if icc.len>0u64 {out.push_bytes(b"[/ICCBased 6 0 R]")}else if ch==1u32 {out.push_bytes(b"/DeviceGray")}else{out.push_bytes(b"/DeviceRGB")}
-    let mask_id=if icc.len>0u64 {7u64}else{6u64}
     if has_alpha {out.push_bytes(b" /SMask ");decimal(mut out,mask_id);out.push_bytes(b" 0 R")}
     image_stream(mut out,color.view_of(),w,ch,depth)
     let content:Vec<u8>=Vec.with_capacity_u8(100u64);content.push_bytes(b"q\n")
@@ -91,7 +97,17 @@ priv fn write_pdf(color:Vec<u8>,mask:Vec<u8>,icc:[u8],w:u32,h:u32,ch:u32,has_alp
         out.push_bytes(icc);out.push_bytes(b"\nendstream\nendobj\n")
     }
     if has_alpha {start_obj(mut out,mask_id,mut offsets);image_header(mut out,w,h,depth);out.push_bytes(b"/DeviceGray");image_stream(mut out,mask.view_of(),w,1u32,depth)}
-    let count=mask_id+(if has_alpha {1u64}else{0u64})
+    if archive.len>0u64 {
+        start_obj(mut out,file_id,mut offsets)
+        out.push_bytes(b"<< /Type /Filespec /F (source-color16.png) /UF (source-color16.png) /Desc (16-bit source pixels and color encoding, private metadata removed) /EF << /F ")
+        decimal(mut out,embedded_id);out.push_bytes(b" 0 R /UF ");decimal(mut out,embedded_id);out.push_bytes(b" 0 R >> >>\nendobj\n")
+        // The sanitized PNG is already compressed. Embed it verbatim, without a second deflate pass.
+        start_obj(mut out,embedded_id,mut offsets)
+        out.push_bytes(b"<< /Type /EmbeddedFile /Subtype /image#2Fpng /Params << /Size ");decimal(mut out,archive.len)
+        out.push_bytes(b" >> /Length ");decimal(mut out,archive.len);out.push_bytes(b" >>\nstream\n")
+        out.push_bytes(archive);out.push_bytes(b"\nendstream\nendobj\n")
+    }
+    let count=file_id+(if archive.len>0u64 {2u64}else{0u64})
     let xref=out.len()
     out.push_bytes(b"xref\n0 ");decimal(mut out,count);out.push_bytes(b"\n0000000000 65535 f \n")
     for i in 1u64..count {fixed10(mut out,offsets[i]);out.push_bytes(b" 00000 n \n")}
@@ -121,7 +137,7 @@ priv fn raster_checked(bytes:[u8],icc:[u8],w:u32,h:u32,channels:u32,kind:u32,pw:
     let alpha=channels==2u32||channels==4u32
     let ch=if channels<=2u32 {1u32}else{3u32}
     let (color,mask)=split_alpha(img,w,h,ch,alpha)
-    write_pdf(color,mask,icc,w,h,ch,alpha,pw,ph,8u32)
+    write_pdf(color,mask,icc,w,h,ch,alpha,pw,ph,8u32,b"")
 }
 @export("raster_to_pdf")
 pub fn raster_to_pdf(bytes:[u8],icc:[u8],w:u32,h:u32,ch:u32,kind:u32,pw:u32,ph:u32,mut out:[u8]) -> i32 {
@@ -202,7 +218,7 @@ priv fn still_checked(bytes:[u8],icc:[u8],w:u32,h:u32,channels:u32,kind:u32,bits
     let alpha=channels==2u32||channels==4u32
     let ch=if channels<=2u32 {1u32}else{3u32}
     let (color,mask)=split_alpha(img,w,h,ch,alpha)
-    write_pdf(color,mask,icc,w,h,ch,alpha,pw,ph,8u32)
+    write_pdf(color,mask,icc,w,h,ch,alpha,pw,ph,8u32,b"")
 }
 @export("still_to_pdf")
 pub fn still_to_pdf(bytes:[u8],icc:[u8],w:u32,h:u32,ch:u32,kind:u32,bits:u32,pw:u32,ph:u32,mut decoded:[u8],mut out:[u8]) -> i32 {
@@ -222,7 +238,7 @@ pub fn still_to_pdf(bytes:[u8],icc:[u8],w:u32,h:u32,ch:u32,kind:u32,bits:u32,pw:
     }
 }
 
-priv fn checked16(bytes:[u8],idat:[u8],icc:[u8],w:u32,h:u32,channels:u32,pw:u32,ph:u32) -> Vec<u8> fails { image.Error } {
+priv fn checked16(bytes:[u8],idat:[u8],icc:[u8],archive:[u8],w:u32,h:u32,channels:u32,pw:u32,ph:u32) -> Vec<u8> fails { image.Error } {
     let img=image.png_decode_16(bytes,image.Caps {max_pixels:4_000_000})?
     if img.width!=w||img.height!=h||img.color.channels().to_u32()!=channels {fail image.Error.Malformed}
     let has_alpha=channels==2u32||channels==4u32
@@ -230,11 +246,11 @@ priv fn checked16(bytes:[u8],idat:[u8],icc:[u8],w:u32,h:u32,channels:u32,pw:u32,
     if !has_alpha {
         let color:Vec<u8>=Vec.with_capacity_u8(idat.len);color.push_bytes(idat)
         let mask:Vec<u8>=Vec.with_capacity_u8(0u64)
-        return write_pdf(color,mask,icc,w,h,ch,false,pw,ph,16u32)
+        return write_pdf(color,mask,icc,w,h,ch,false,pw,ph,16u32,archive)
     }
-    split16_pdf(img,icc,w,h,channels,pw,ph)
+    split16_pdf(img,icc,w,h,channels,pw,ph,archive)
 }
-priv fn split16_pdf(img:view image.Image16,icc:[u8],w:u32,h:u32,channels:u32,pw:u32,ph:u32) -> Vec<u8> {
+priv fn split16_pdf(img:view image.Image16,icc:[u8],w:u32,h:u32,channels:u32,pw:u32,ph:u32,archive:[u8]) -> Vec<u8> {
     let has_alpha=channels==2u32||channels==4u32
     let ch=if channels<=2u32 {1u32}else{3u32}
     // PNG Sub predictor works on bytes, not u16 values. Keep both bytes
@@ -261,12 +277,12 @@ priv fn split16_pdf(img:view image.Image16,icc:[u8],w:u32,h:u32,channels:u32,pw:
         }
     }
     let color=image.png.compress_rows(move rgb);let mask=if has_alpha {image.png.compress_rows(move alpha)}else{Vec.with_capacity_u8(0u64)}
-    write_pdf(color,mask,icc,w,h,ch,has_alpha,pw,ph,16u32)
+    write_pdf(color,mask,icc,w,h,ch,has_alpha,pw,ph,16u32,archive)
 }
 @export("png16_to_pdf")
 pub fn png16_to_pdf(bytes:[u8],idat:[u8],icc:[u8],w:u32,h:u32,ch:u32,pw:u32,ph:u32,mut out:[u8]) -> i32 {
     if bytes.len<33u64||bytes.len>8_388_608u64||idat.len>bytes.len||icc.len>8_388_608u64||w==0u32||h==0u32||w.to_u64()*h.to_u64()>4_000_000u64||ch<1u32||ch>4u32||pw<100u32||ph<100u32||pw>14_400_000u32||ph>14_400_000u32 {return -2}
-    let r:Result<Vec<u8>,image.Error> = try {.Ok(checked16(bytes,idat,icc,w,h,ch,pw,ph)?)}catch{e=>.Err(e)}
+    let r:Result<Vec<u8>,image.Error> = try {.Ok(checked16(bytes,idat,icc,b"",w,h,ch,pw,ph)?)}catch{e=>.Err(e)}
     match move r {
         .Ok(pdf)=> {
             if pdf.len()>out.len {return -3}
@@ -282,12 +298,27 @@ pub fn png16_to_pdf(bytes:[u8],idat:[u8],icc:[u8],w:u32,h:u32,ch:u32,pw:u32,ph:u
 priv fn tiff16_checked(bytes:[u8],icc:[u8],w:u32,h:u32,channels:u32,pw:u32,ph:u32) -> Vec<u8> fails { image.Error } {
     let img=image.tiff_decode_16(bytes,image.Caps {max_pixels:4_000_000})?
     if img.width!=w||img.height!=h||img.color.channels().to_u32()!=channels {fail image.Error.Malformed}
-    split16_pdf(img,icc,w,h,channels,pw,ph)
+    split16_pdf(img,icc,w,h,channels,pw,ph,b"")
 }
 @export("tiff16_to_pdf")
 pub fn tiff16_to_pdf(bytes:[u8],icc:[u8],w:u32,h:u32,ch:u32,pw:u32,ph:u32,mut out:[u8]) -> i32 {
     if bytes.len<14u64||bytes.len>25_165_824u64||icc.len>8_388_608u64||w==0u32||h==0u32||w.to_u64()*h.to_u64()>4_000_000u64||ch<1u32||ch>4u32||pw<100u32||ph<100u32||pw>14_400_000u32||ph>14_400_000u32 {return -2}
     let r:Result<Vec<u8>,image.Error> = try {.Ok(tiff16_checked(bytes,icc,w,h,ch,pw,ph)?)}catch{e=>.Err(e)}
+    match move r {
+        .Ok(pdf)=> {
+            if pdf.len()>out.len {return -3}
+            let n=pdf.len().to_i32()
+            let _=std.slice.copy_bytes(mut out[0..pdf.len()],pdf.view_of())
+            n
+        },
+        .Err(_)=>-1,
+    }
+}
+
+@export("hdrpng16_to_pdf")
+pub fn hdrpng16_to_pdf(bytes:[u8],idat:[u8],icc:[u8],archive:[u8],w:u32,h:u32,ch:u32,pw:u32,ph:u32,mut out:[u8]) -> i32 {
+    if bytes.len<33u64||bytes.len>8_388_608u64||idat.len>bytes.len||icc.len<132u64||icc.len>8_388_608u64||archive.len<33u64||archive.len>8_388_608u64||w==0u32||h==0u32||w.to_u64()*h.to_u64()>4_000_000u64||(ch!=3u32&&ch!=4u32)||pw<100u32||ph<100u32||pw>14_400_000u32||ph>14_400_000u32 {return -2}
+    let r:Result<Vec<u8>,image.Error> = try {.Ok(checked16(bytes,idat,icc,archive,w,h,ch,pw,ph)?)}catch{e=>.Err(e)}
     match move r {
         .Ok(pdf)=> {
             if pdf.len()>out.len {return -3}
